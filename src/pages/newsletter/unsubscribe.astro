@@ -1,0 +1,50 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="Unsubscribe from the newsletter" description="Manage your MRKRN newsletter subscription." robots="noindex,nofollow">
+	<section class="band section">
+		<div class="frame newsletter-result">
+			<p class="eyebrow">MRKRN Newsletter</p>
+			<h1 class="intro__title">Unsubscribe</h1>
+			<p data-newsletter-result role="status" aria-live="polite">Click below to confirm that you want to unsubscribe.</p>
+			<button class="btn btn--ghost" type="button" data-newsletter-unsubscribe>Confirm unsubscribe</button>
+			<a href="/" class="arrow-link">Return to MRKRN</a>
+		</div>
+	</section>
+</Base>
+<script>
+	const status = document.querySelector<HTMLElement>("[data-newsletter-result]");
+	const button = document.querySelector<HTMLButtonElement>("[data-newsletter-unsubscribe]");
+	const token = new URL(location.href).searchParams.get("token");
+	if (button && status) {
+		if (!token) {
+			button.hidden = true;
+			status.textContent = "This unsubscribe link is incomplete or invalid.";
+		} else {
+			button.addEventListener("click", async () => {
+				button.disabled = true;
+				status.textContent = "Processing your unsubscribe request…";
+				try {
+					const response = await fetch("/_emdash/api/plugins/mrkrn-appearance/unsubscribe", {
+						method: "POST",
+						headers: { "Content-Type": "application/json", Accept: "application/json" },
+						body: JSON.stringify({ token }),
+					});
+					const payload = await response.json() as { success?: boolean; data?: { ok?: boolean } };
+					status.textContent = payload?.success && payload?.data?.ok
+						? "Your subscription has been removed. You will not receive further MRKRN newsletter emails."
+						: "We could not process this unsubscribe link. Please contact the publication.";
+					if (payload?.success && payload?.data?.ok) button.hidden = true;
+				} catch {
+					status.textContent = "We could not process this link. Please try again later.";
+				} finally {
+					button.disabled = false;
+				}
+			});
+		}
+	}
+</script>
+<style>
+	.newsletter-result { max-width:48rem; min-height:45vh; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:var(--spacing-4); }
+	.newsletter-result p:not(.eyebrow) { color:var(--color-text-secondary); }
+</style>

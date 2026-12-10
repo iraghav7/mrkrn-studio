@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#FF4500">
+  <title>Offline — MRKRN</title>
+  <style>
+    :root{color-scheme:light dark;font-family:system-ui,sans-serif}
+    body{min-height:100vh;margin:0;display:grid;place-items:center;background:Canvas;color:CanvasText}
+    main{width:min(34rem,calc(100% - 3rem));text-align:center}
+    .mark{display:inline-grid;place-items:center;width:4rem;height:4rem;border-radius:50%;background:#FF4500;color:white;font-family:Georgia,serif;font-weight:700;font-size:1.5rem}
+    h1{font-size:clamp(1.8rem,6vw,2.6rem);margin:1.5rem 0 .5rem}
+    p{line-height:1.6;color:GrayText}
+    button{margin-top:1rem;border:0;border-radius:999px;padding:.8rem 1.2rem;background:#FF4500;color:white;font:inherit;font-weight:600;cursor:pointer}
+  </style>
+</head>
+<body><main><span class="mark" aria-label="MRKRN">MR</span><h1>You’re offline</h1><p>MRKRN couldn’t connect right now. Check your internet connection and try again. Previously visited pages may still be available.</p><button type="button" onclick="location.reload()">Try again</button></main></body>
+</html>

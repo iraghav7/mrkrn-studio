@@ -1,0 +1,62 @@
+---
+import { env } from "virtual:emdash/env";
+import Base from "../../layouts/Base.astro";
+import { getPostUrl } from "../../utils/page-url";
+
+const user = Astro.locals.user;
+if (!user?.id) {
+	const next = encodeURIComponent("/account/engagement");
+	return Astro.redirect(`/_emdash/admin/login?redirect=${next}`);
+}
+
+let sections = { likes: [] as { id: string; title: string; slug: string }[], saved: [] as { id: string; title: string; slug: string }[], following: [] as { key: string; displayName: string; slug: string }[] };
+let available = false;
+const db = env?.DB as D1Database | undefined;
+if (db) {
+	try {
+		const [likes, saved, following] = await Promise.all([
+			db.prepare("SELECT p.id,p.title,p.slug FROM mrkrn_article_likes l JOIN ec_posts p ON p.id=l.post_id WHERE l.user_id=? AND p.status='published' AND p.deleted_at IS NULL ORDER BY l.created_at DESC LIMIT 100").bind(user.id).all<{ id: string; title: string; slug: string }>(),
+			db.prepare("SELECT p.id,p.title,p.slug FROM mrkrn_saved_articles s JOIN ec_posts p ON p.id=s.post_id WHERE s.user_id=? AND p.status='published' AND p.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 100").bind(user.id).all<{ id: string; title: string; slug: string }>(),
+			db.prepare("SELECT f.author_key AS key,MIN(b.display_name) AS display_name,MIN(b.slug) AS slug FROM mrkrn_author_follows f JOIN _emdash_bylines b ON COALESCE(NULLIF(b.translation_group,''),b.id)=f.author_key WHERE f.user_id=? GROUP BY f.author_key ORDER BY MIN(f.created_at) DESC LIMIT 100").bind(user.id).all<{ key: string; display_name: string; slug: string }>(),
+		]);
+		sections = {
+			likes: likes.results,
+			saved: saved.results,
+			following: following.results.map((row) => ({ key: row.key, displayName: row.display_name, slug: row.slug })),
+		};
+		available = true;
+	} catch {
+		// The separate reader-engagement D1 migration has not been applied yet.
+	}
+}
+
+---
+
+<Base title="My reading library" description="Articles and authors you have saved or followed.">
+	<section class="band section">
+		<div class="frame library-page">
+			<p class="eyebrow">Your account</p>
+			<h1 class="intro__title">My reading library</h1>
+			{available ? (
+				<div class="library-grid">
+					<section aria-labelledby="liked-title"><h2 id="liked-title">My Likes</h2>{sections.likes.length ? <ul class="library-list">{sections.likes.map((item) => <li><a href={getPostUrl(item.slug || item.id)}>{item.title || "Untitled article"}</a></li>)}</ul> : <p class="library-empty">No articles here yet.</p>}</section>
+					<section aria-labelledby="saved-title"><h2 id="saved-title">Saved Articles</h2>{sections.saved.length ? <ul class="library-list">{sections.saved.map((item) => <li><a href={getPostUrl(item.slug || item.id)}>{item.title || "Untitled article"}</a></li>)}</ul> : <p class="library-empty">No articles here yet.</p>}</section>
+					<section aria-labelledby="following-title"><h2 id="following-title">Authors I Follow</h2>{sections.following.length ? <ul class="library-list">{sections.following.map((author) => <li><a href={`/author/${encodeURIComponent(author.slug)}`}>{author.displayName}</a></li>)}</ul> : <p class="library-empty">No authors followed yet.</p>}</section>
+				</div>
+			) : (
+				<div class="empty-state"><h2 class="empty-state__title">Library storage is not ready</h2><p class="empty-state__text">The reader engagement database migration must be applied before this library can be used.</p></div>
+			)}
+		</div>
+	</section>
+</Base>
+
+<style>
+	.library-page { max-width: 980px; padding-block: clamp(2.5rem, 7vw, 5rem); }
+	.library-page h1 { margin-block: .6rem 2rem; }
+	.library-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.5rem; }
+	.library-grid section { min-width: 0; padding: 1.25rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
+	.library-grid h2 { margin: 0 0 1rem; font-size: 1.1rem; }
+	.library-list { display: grid; gap: .7rem; margin: 0; padding-inline-start: 1.2rem; }
+	.library-list a { color: var(--color-text); text-underline-offset: .2em; }
+	.library-empty { color: var(--color-text-secondary); }
+</style>

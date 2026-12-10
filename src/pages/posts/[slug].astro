@@ -1,0 +1,38 @@
+---
+export const prerender = false;
+
+import { decodeSlug, getEmDashEntry } from "emdash";
+import PostDetail from "../../components/PostDetail.astro";
+import { getPostUrl, isReservedPageSlug } from "../../utils/page-url";
+import { formatPostPermalink } from "../../utils/permalinks.mjs";
+import { getServerThemeContext } from "../../utils/theme-settings-ssr";
+
+// Keep old /posts/{slug} links working via 301 redirect while canonical links
+// live at /{slug} (or the active permalink structure). Reserved slugs stay here to avoid colliding with site routes.
+const slug = decodeSlug(Astro.params.slug);
+if (!slug) return Astro.rewrite("/404");
+
+const { permalink } = await getServerThemeContext(Astro.url.origin);
+
+if (!isReservedPageSlug(slug) && permalink.preset === "post-name") {
+	const target = new URL(getPostUrl(slug), Astro.url);
+	target.search = Astro.url.search;
+	return Astro.redirect(target.href, 301);
+}
+
+const { entry: post, error, cacheHint } = await getEmDashEntry("posts", slug);
+if (error) throw error;
+if (Astro.cache?.enabled && cacheHint) Astro.cache.set(cacheHint);
+if (!post) return Astro.rewrite("/404");
+
+if (permalink.preset !== "post-name" && permalink.redirectOldUrls) {
+	const canonicalPath = formatPostPermalink(post, permalink);
+	if (canonicalPath !== Astro.url.pathname) {
+		const target = new URL(canonicalPath, Astro.url);
+		target.search = Astro.url.search;
+		return Astro.redirect(target.href, 301);
+	}
+}
+---
+
+<PostDetail post={post} slug={slug} />

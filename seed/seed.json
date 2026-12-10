@@ -1,0 +1,362 @@
+{
+  "$schema": "https://emdashcms.com/seed.schema.json",
+  "version": "1",
+  "meta": {
+    "name": "MRKRN",
+    "description": "Independent Technology Publication",
+    "author": "MRKRN"
+  },
+  "settings": {
+    "title": "MRKRN",
+    "tagline": "Exploring the Future"
+  },
+  "collections": [
+    {
+      "slug": "posts",
+      "label": "Posts",
+      "labelSingular": "Post",
+      "urlPattern": "/{slug}",
+      "supports": [
+        "drafts",
+        "revisions",
+        "preview",
+        "search",
+        "seo"
+      ],
+      "commentsEnabled": false,
+      "fields": [
+        {
+          "slug": "title",
+          "label": "Title",
+          "type": "string",
+          "required": true,
+          "searchable": true
+        },
+        {
+          "slug": "featured_image",
+          "label": "Featured Image",
+          "type": "image"
+        },
+        {
+          "slug": "content",
+          "label": "Content",
+          "type": "portableText",
+          "searchable": true
+        },
+        {
+          "slug": "excerpt",
+          "label": "Excerpt",
+          "type": "text"
+        },
+        {
+          "slug": "dek",
+          "label": "Article Summary",
+          "type": "text"
+        },
+        {
+          "slug": "is_featured",
+          "label": "Featured Story",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "slug": "pages",
+      "label": "Pages",
+      "labelSingular": "Page",
+      "urlPattern": "/{slug}",
+      "supports": [
+        "drafts",
+        "revisions",
+        "preview",
+        "search",
+        "seo"
+      ],
+      "fields": [
+        {
+          "slug": "title",
+          "label": "Title",
+          "type": "string",
+          "required": true,
+          "searchable": true
+        },
+        {
+          "slug": "content",
+          "label": "Content",
+          "type": "portableText",
+          "searchable": true
+        },
+        {
+          "slug": "excerpt",
+          "label": "Description",
+          "type": "text",
+          "searchable": true
+        }
+      ]
+    }
+  ],
+  "taxonomies": [
+    {
+      "name": "category",
+      "label": "Categories",
+      "labelSingular": "Category",
+      "hierarchical": true,
+      "collections": [
+        "posts"
+      ],
+      "terms": [
+        {
+          "slug": "ai-machine-learning",
+          "label": "AI & Machine Learning"
+        },
+        {
+          "slug": "cybersecurity-privacy",
+          "label": "Cybersecurity & Privacy"
+        },
+        {
+          "slug": "software-development",
+          "label": "Software & Development"
+        },
+        {
+          "slug": "cloud-infrastructure",
+          "label": "Cloud & Infrastructure"
+        },
+        {
+          "slug": "hardware-devices",
+          "label": "Hardware & Devices"
+        },
+        {
+          "slug": "internet-networks",
+          "label": "Internet & Networks"
+        },
+        {
+          "slug": "digital-policy-society",
+          "label": "Digital Policy & Society"
+        }
+      ]
+    },
+    {
+      "name": "tag",
+      "label": "Tags",
+      "labelSingular": "Tag",
+      "hierarchical": false,
+      "collections": [
+        "posts"
+      ],
+      "terms": []
+    },
+    {
+      "name": "editorial-collection",
+      "label": "Editorial Collections",
+      "labelSingular": "Editorial Collection",
+      "hierarchical": false,
+      "collections": [
+        "posts"
+      ],
+      "terms": [
+        {
+          "slug": "analysis",
+          "label": "Analysis"
+        },
+        {
+          "slug": "reviews",
+          "label": "Reviews"
+        },
+        {
+          "slug": "guides",
+          "label": "Guides"
+        },
+        {
+          "slug": "explainers",
+          "label": "Explainers"
+        }
+      ]
+    }
+  ],
+  "bylines": [
+    {
+      "id": "byline-mrkrn-editorial",
+      "slug": "mr-krn-editorial",
+      "displayName": "MRKRN Editorial"
+    }
+  ],
+  "menus": [
+    {
+      "name": "primary",
+      "label": "Primary Navigation",
+      "items": [
+        {
+          "type": "custom",
+          "label": "Home",
+          "url": "/"
+        },
+        {
+          "type": "custom",
+          "label": "AI",
+          "url": "/category/ai-machine-learning"
+        },
+        {
+          "type": "custom",
+          "label": "Cybersecurity",
+          "url": "/category/cybersecurity-privacy"
+        },
+        {
+          "type": "custom",
+          "label": "Software",
+          "url": "/category/software-development"
+        },
+        {
+          "type": "custom",
+          "label": "Cloud",
+          "url": "/category/cloud-infrastructure"
+        },
+        {
+          "type": "custom",
+          "label": "Hardware",
+          "url": "/category/hardware-devices"
+        },
+        {
+          "type": "custom",
+          "label": "Internet",
+          "url": "/category/internet-networks"
+        },
+        {
+          "type": "custom",
+          "label": "Digital Policy",
+          "url": "/category/digital-policy-society"
+        }
+      ]
+    }
+  ],
+  "widgetAreas": [],
+  "sections": [
+    {
+      "slug": "newsletter-signup",
+      "title": "Newsletter Signup",
+      "description": "A call-to-action block for newsletter subscriptions",
+      "keywords": [
+        "newsletter",
+        "subscribe",
+        "email",
+        "cta"
+      ],
+      "source": "theme",
+      "content": [
+        {
+          "_type": "block",
+          "style": "h3",
+          "children": [
+            {
+              "_type": "span",
+              "text": "Stay in the loop",
+              "_key": "k1"
+            }
+          ],
+          "_key": "k0"
+        },
+        {
+          "_type": "block",
+          "style": "normal",
+          "children": [
+            {
+              "_type": "span",
+              "text": "Get notified when new posts are published. No spam, unsubscribe anytime.",
+              "_key": "k3"
+            }
+          ],
+          "_key": "k2"
+        }
+      ]
+    },
+    {
+      "slug": "about-author",
+      "title": "About the Author",
+      "description": "Brief author bio for use in posts or pages",
+      "keywords": [
+        "author",
+        "bio",
+        "about"
+      ],
+      "source": "theme",
+      "content": [
+        {
+          "_type": "block",
+          "style": "normal",
+          "children": [
+            {
+              "_type": "span",
+              "text": "A software developer who writes about building things on the web. Based somewhere with good coffee and reliable internet.",
+              "_key": "k1"
+            }
+          ],
+          "_key": "k0"
+        }
+      ]
+    }
+  ],
+  "content": {
+    "pages": [
+      {
+        "id": "footer-about",
+        "slug": "about",
+        "status": "published",
+        "data": {
+          "title": "About MRKRN",
+          "excerpt": "About MRKRN, an independent technology publication exploring the systems and ideas shaping the digital world.",
+          "content": "About\n\nMRKRN is an independent technology publication focused on the systems, products, research, and decisions shaping the digital world.\n\n## What we cover\n\nOur editorial scope spans artificial intelligence, cybersecurity and privacy, software development, cloud infrastructure, hardware, internet networks, and digital policy. We publish explainers, practical guides, reviews, and analysis to help readers understand not only what is changing, but why it matters.\n\n## How we work\n\nWe aim for clear explanations, careful sourcing, and useful context. Technical claims should be traceable to credible primary material wherever possible. We distinguish reported facts from analysis and opinion, and we correct material errors when they are identified.\n\n## Editorial independence\n\nCoverage should be guided by reader value and editorial judgment. Any sponsorship, affiliate relationship, or material conflict relevant to a story should be disclosed with that story.\n\nMRKRN does not claim that every topic or product has been independently tested unless the article explicitly describes that testing."
+        }
+      },
+      {
+        "id": "footer-contact",
+        "slug": "contact",
+        "status": "published",
+        "data": {
+          "title": "Contact",
+          "excerpt": "Contact MRKRN with editorial questions, corrections, feedback, and partnership enquiries.",
+          "content": "Get in touch\n\nWe welcome thoughtful feedback, corrections, story suggestions, and questions about our work.\n\n## Corrections and editorial feedback\n\nIf you believe an article contains a factual error, misleading statement, broken source, or outdated information, please identify the article and the specific passage. Include a reliable source where possible so the editorial team can review it.\n\n## General enquiries\n\nFor now, the public feedback channel is the [MRKRN project issue tracker](https://github.com/iraghav7/mrkrn/issues). Please do not post private, sensitive, or personal information there; submissions may be publicly visible.\n\n## Contributions and partnerships\n\nStory pitches should include a clear subject, why it matters to readers, and links to supporting material. Any proposed sponsorship, advertising, or commercial relationship must be identified as such. Editorial coverage remains separate from commercial arrangements.\n\nWe will publish a dedicated email contact when an official editorial address is configured."
+        }
+      },
+      {
+        "id": "footer-editorial-policy",
+        "slug": "editorial-policy",
+        "status": "published",
+        "data": {
+          "title": "Editorial Policy",
+          "excerpt": "The editorial principles and standards followed by MRKRN.",
+          "content": "Standards\n\nOur goal is to publish technology coverage that is useful, understandable, fair, and accountable.\n\n## Research and sourcing\n\nWriters should prioritize primary sources such as research papers, official documentation, regulatory publications, product documentation, and direct statements. Secondary reporting may provide context, but important factual claims should be checked against the strongest available evidence.\n\nArticles should link to sources when doing so helps readers verify claims or explore a subject further. A link is not, by itself, proof that the linked source supports the claim.\n\n## Accuracy and uncertainty\n\nWe distinguish established facts, reported claims, estimates, forecasts, and interpretation. We describe meaningful limitations and uncertainty rather than presenting speculation as settled fact. Product specifications, prices, availability, and policies can change; time-sensitive details should be dated and rechecked.\n\n## Reviews and hands-on claims\n\nWe only describe a product as tested when the writer has actually used or evaluated it. Reviews should explain the basis of the assessment and disclose material relationships, sponsorship, or supplied review units where relevant.\n\n## AI assistance\n\nAI tools may assist editorial work, but generated material is not treated as an authoritative source. Human editorial review remains responsible for factual claims, quotations, source links, and the final published text. We do not knowingly publish fabricated citations or attribute statements to sources that do not support them.\n\n## Corrections\n\nWhen a material error is confirmed, we aim to correct it promptly and make the nature of the correction clear in the article where appropriate. Readers should use the site's published contact channel when one is available to report a possible error.\n\n## Independence and conflicts\n\nEditorial decisions should not be controlled by advertisers, sponsors, vendors, or other outside interests. Relevant commercial relationships and conflicts should be disclosed clearly."
+        }
+      },
+      {
+        "id": "footer-privacy",
+        "slug": "privacy",
+        "status": "published",
+        "data": {
+          "title": "Privacy",
+          "excerpt": "How MRKRN handles reader privacy and information in the website's initial release.",
+          "content": "MRKRN aims to collect only the information needed to operate the publication and the features that readers choose to use.\n\n## Reader accounts and engagement\n\nArticle likes, saved articles, and author follows use the existing EmDash sign-in flow. When you choose these features, MRKRN stores your EmDash account ID with the selected article or author in D1 so the choice can be remembered across sessions and devices. You can remove a like, saved article, or follow from the same control or from My Library.\n\nShare totals record explicit actions such as copying an article link, starting an external share, or completing the device share dialog. MRKRN cannot confirm whether an external service delivered a share. To limit automated share-count abuse, the service stores a keyed hash derived from a Cloudflare-provided network address in a short-lived rate-limit bucket; it does not store the raw address for this feature. Expired buckets are pruned on later share actions.\n\n## Preferences and browser storage\n\nThe site may store a theme preference in a browser cookie so the selected light or dark appearance can be remembered. Article reading preferences and local engagement features may use browser storage. Browser settings can be used to clear or restrict cookies and local storage; some convenience features may then reset or stop working.\n\n## Newsletter\n\nNewsletter signup is not available unless the site operator has configured and enabled the email delivery service. If enabled, the signup flow should request explicit consent, use email confirmation, and provide an unsubscribe mechanism. Subscriber information is used to administer the subscription and deliver the requested emails.\n\n## External services\n\nSome site functionality may rely on hosting, content management, media storage, fonts, or other service providers. Those providers may process technical information needed to deliver the website. The specific providers and data practices should be reviewed against the live deployment configuration.\n\n## Analytics and advertising\n\nMRKRN may use Google Analytics 4 (GA4) if the site operator enables it in the administration settings. When enabled, Google may process information such as page views, browser and device details, approximate location derived from network information, and interactions with the site to provide usage reports. Google Analytics may use cookies or similar technologies. Analytics is not enabled by default in this integration. Readers should review their browser privacy controls and any consent choices presented on the site. For more information, see [Google’s Privacy Policy](https://policies.google.com/privacy).\n\nGoogle AdSense configuration is available to administrators but is disabled by default. If the operator enables it, the current integration attempts to load the AdSense script only after an IAB TCF v2 consent signal indicates that the applicable consent requirements are met. The site does not itself provide a consent-management platform. Advertising may involve third-party cookies, identifiers, and processing by Google; the operator must publish an accurate, jurisdiction-appropriate cookie and advertising notice and test the configured consent platform before enabling ads. For details, see [Google’s advertising technologies information](https://policies.google.com/technologies/ads).\n\n## Your choices\n\nYou can use browser controls to manage cookies and local storage. If newsletter subscriptions are enabled, use the unsubscribe link included in the email. The site operator should publish a verified contact channel before accepting privacy requests by email.\n\n**Last reviewed:** December 9, 2026."
+        }
+      },
+      {
+        "id": "footer-terms",
+        "slug": "terms",
+        "status": "published",
+        "data": {
+          "title": "Terms of Use",
+          "excerpt": "Terms for accessing and using the MRKRN website.",
+          "content": "Website information\n\nBy accessing MRKRN, you agree to use the website lawfully and in a way that does not interfere with other readers or the service.\n\n## Editorial information\n\nMRKRN publishes general information, commentary, and educational material about technology. Content is provided for informational purposes and is not professional, legal, financial, medical, or security advice tailored to your circumstances.\n\n## Accuracy and availability\n\nWe make reasonable efforts to keep published material accurate, but technology, products, prices, laws, and services change. We do not guarantee that every page is complete, current, uninterrupted, or free of errors. Readers should verify important information with the relevant primary source or qualified professional.\n\n## Intellectual property\n\nUnless a page says otherwise, original MRKRN text and design are protected by applicable intellectual-property laws. You may link to our public pages. Do not republish substantial material or use site assets in a way that violates applicable rights. Third-party names, marks, and materials remain the property of their respective owners.\n\n## Acceptable use\n\nDo not attempt to disrupt the website, bypass access controls, introduce malicious code, scrape or harvest personal information, or use the service in violation of applicable law.\n\n## External links\n\nLinks to third-party websites are provided for context or convenience. MRKRN does not control those sites and is not responsible for their content, availability, or privacy practices.\n\n## Changes\n\nThese terms may be updated as the website and its services change. The date below indicates the latest editorial review of this page.\n\n**Last reviewed:** December 8, 2026."
+        }
+      },
+      {
+        "id": "footer-disclaimer",
+        "slug": "disclaimer",
+        "status": "published",
+        "data": {
+          "title": "Disclaimer",
+          "excerpt": "Important limitations and disclosures for information published by MRKRN.",
+          "content": "Important information\n\nMRKRN publishes technology news, explainers, analysis, reviews, and educational material for general information. Please read the limitations below before relying on anything published here.\n\n## Informational purposes only\n\nContent on this website is provided for general informational and educational purposes. It is not legal, financial, medical, cybersecurity, engineering, or other professional advice, and it does not create a professional relationship. Your circumstances may require advice from a qualified professional.\n\n## Accuracy, completeness, and updates\n\nWe make reasonable efforts to research and review our content, but we cannot guarantee that every statement is complete, accurate, or current at the time you read it. Technology, software, product features, prices, regulations, and services can change without notice. Check important details against the relevant official documentation or primary source before acting.\n\n## Analysis, forecasts, and opinion\n\nSome articles contain interpretation, commentary, estimates, or forward-looking views. These represent analysis rather than guaranteed outcomes. We distinguish such material from established facts where practical, but readers should make their own assessment and consider uncertainty.\n\n## Reviews and product references\n\nProduct descriptions and comparisons are not guarantees of performance or suitability. Unless an article explicitly explains a hands-on evaluation, a product should not be assumed to have been independently tested by MRKRN. Product specifications, availability, and prices may change; confirm them with the manufacturer or seller.\n\n## External links\n\nLinks to third-party websites are provided for convenience and further reading. MRKRN does not control those websites and is not responsible for their content, availability, privacy practices, or services. A link does not necessarily imply endorsement.\n\n## Advertising and affiliate relationships\n\nIf advertising, sponsored content, or affiliate links are used, the relevant relationship should be identified clearly. Advertising does not constitute an editorial recommendation, and readers should review the terms of any third-party offer before engaging with it.\n\n## Limitation of responsibility\n\nTo the extent permitted by applicable law, MRKRN and its contributors are not responsible for losses arising from reliance on website content, interruptions, errors, or third-party services. Nothing in this disclaimer excludes liability that cannot lawfully be excluded.\n\n## Contact and corrections\n\nIf you notice a material error or have a question about published content, please visit our [Contact page](/contact/)."
+        }
+      }
+    ],
+    "posts": []
+  }
+}

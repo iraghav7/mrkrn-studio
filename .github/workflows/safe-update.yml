@@ -1,0 +1,112 @@
+name: 1-Click Safe Update
+
+on:
+  workflow_dispatch:
+    inputs:
+      update_scope:
+        description: "What to update"
+        type: choice
+        default: "emdash-safe"
+        options:
+          - "emdash-safe"
+          - "emdash-latest-major"
+          - "verify-only"
+      create_pull_request:
+        description: "Open a Pull Request when all safety checks pass (recommended)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: mrkrn-safe-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  safe-update:
+    name: Safe Update & Full Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+
+      - name: Install current dependencies cleanly
+        run: pnpm install --frozen-lockfile
+
+      - name: Update EmDash CMS packages safely
+        if: ${{ inputs.update_scope != 'verify-only' }}
+        run: |
+          if [ "${{ inputs.update_scope }}" = "emdash-latest-major" ]; then
+            pnpm up emdash@latest @emdash-cms/cloudflare@latest
+          else
+            pnpm up emdash@1 @emdash-cms/cloudflare@1
+          fi
+
+      - name: Sync Astro & EmDash generated types
+        run: pnpm exec astro sync
+
+      - name: Run full unit test suite
+        run: pnpm test
+
+      - name: Check release invariants
+        run: pnpm check:release-invariants
+
+      - name: Check plugin route uniqueness
+        run: pnpm check:plugin-routes
+
+      - name: Run TypeScript & Astro diagnostics
+        run: pnpm typecheck
+
+      - name: Run production bundle build
+        run: pnpm build
+
+      - name: Run Cloudflare deploy packaging dry-run
+        run: node scripts/oneclick-deploy.mjs --dry-run
+
+      - name: Verify clean diff formatting
+        run: git diff --check
+
+      - name: Detect update changes
+        id: changes
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update Safe Update Pull Request
+        if: ${{ steps.changes.outputs.changed == 'true' && inputs.create_pull_request == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BRANCH="chore/safe-update-emdash"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add -A
+          git commit -m "chore: safe verified EmDash update (${{ inputs.update_scope }})"
+          git push -u origin "$BRANCH" --force-with-lease
+          EXISTING=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          BODY='Automated 1-Click Safe Update verified all gates (`pnpm test`, `check:release-invariants`, `check:plugin-routes`, `pnpm typecheck`, `pnpm build`, `oneclick-deploy.mjs --dry-run`). Take a full backup in MRKRN Studio before merging if production D1 migrations apply.'
+          if [ -n "$EXISTING" ]; then
+            gh pr comment "$EXISTING" --body "$BODY"
+          else
+            gh pr create --title "chore: safe verified EmDash update" --body "$BODY" --head "$BRANCH" --base "${{ github.ref_name }}" || echo "PR creation requires GitHub Actions PR permission; review branch $BRANCH manually."
+          fi

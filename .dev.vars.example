@@ -1,0 +1,7 @@
+# Optional secrets — safe to leave empty (skippable) during 1-Click Deploy.
+# If EMDASH_ENCRYPTION_KEY is left empty, scripts/oneclick-deploy.mjs generates a secure random key automatically.
+EMDASH_ENCRYPTION_KEY=
+
+# Optional Google Sign-In credentials — leave empty to skip Google OAuth and use built-in Passkey login.
+EMDASH_OAUTH_GOOGLE_CLIENT_ID=
+EMDASH_OAUTH_GOOGLE_CLIENT_SECRET=

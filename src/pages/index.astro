@@ -1,0 +1,671 @@
+---
+import {
+	getEmDashCollection,
+	getMenuWithCacheHint,
+	getSiteSettings,
+	getTaxonomyTermsWithCacheHint,
+	getTermsForEntries,
+} from "emdash";
+import { env } from "virtual:emdash/env";
+import Base from "../layouts/Base.astro";
+import PostCard from "../components/PostCard.astro";
+import PostDetail from "../components/PostDetail.astro";
+import { getEmDashEntry } from "emdash";
+import { formatPostPermalink } from "../utils/permalinks.mjs";
+import { getEngagementPopularityScores, sortEntriesByPopularity } from "../utils/engagement";
+import {
+	BUILT_IN_EDITORIAL_DEFINITIONS,
+	BUILT_IN_TOPIC_DEFINITIONS,
+	extractMenuTaxonomyLink,
+	getHomepageAnchorId,
+	resolveCategoryModuleId,
+	resolveEditorialModuleId,
+	resolveTagModuleId,
+} from "../utils/homepage-sync";
+import { resolveBlogSiteIdentity } from "../utils/site-identity";
+import { getVisualStoryUrl } from "../utils/page-url";
+import { normalizeHomepageSectionConfig } from "../utils/theme-settings.mjs";
+import { getServerThemeContext } from "../utils/theme-settings-ssr";
+import { getPublishedVisualStories } from "../utils/visual-stories-ssr";
+
+const dbEnv = (env as { DB?: Parameters<typeof getPublishedVisualStories>[0] } | undefined)?.DB;
+
+const [
+	{ entries: posts, cacheHint },
+	settings,
+	{ homepageModules, theme, permalink },
+	menuResult,
+	categoryResult,
+	editorialResult,
+	tagResult,
+	visualStories,
+] = await Promise.all([
+	getEmDashCollection("posts", {
+		status: "published",
+		orderBy: { published_at: "desc" },
+		limit: 100,
+	}),
+	getSiteSettings(),
+	getServerThemeContext(Astro.url.origin),
+	getMenuWithCacheHint("primary"),
+	getTaxonomyTermsWithCacheHint("category", { includeCounts: false }),
+	getTaxonomyTermsWithCacheHint("editorial-collection", { includeCounts: false }),
+	getTaxonomyTermsWithCacheHint("tag", { includeCounts: false }),
+	getPublishedVisualStories(dbEnv, 12),
+]);
+
+if (Astro.cache?.enabled) {
+	Astro.cache.set(cacheHint);
+	Astro.cache.set(menuResult.cacheHint);
+	Astro.cache.set(categoryResult.cacheHint);
+	Astro.cache.set(editorialResult.cacheHint);
+	Astro.cache.set(tagResult.cacheHint);
+}
+
+const deletedSet = new Set(homepageModules.deleted);
+const isDeleted = (id: string) => deletedSet.has(id);
+const isModuleEnabled = (id: string) => !isDeleted(id) && homepageModules.enabled[id] !== false;
+const getSection = (id: string) =>
+	homepageModules.sections[id] ?? normalizeHomepageSectionConfig(id, null);
+
+const menuItems = menuResult.data?.items ?? [];
+const menuLabelByModuleId = new Map<string, string>();
+const menuOrderIds: string[] = [];
+for (const item of menuItems) {
+	const link = extractMenuTaxonomyLink(item.url);
+	if (!link) continue;
+	const moduleId =
+		link.kind === "category"
+			? resolveCategoryModuleId(link.slug, item.label)
+			: link.kind === "editorial"
+				? resolveEditorialModuleId(link.slug)
+				: resolveTagModuleId(link.slug);
+	if (!moduleId || deletedSet.has(moduleId)) continue;
+	if (!menuOrderIds.includes(moduleId)) menuOrderIds.push(moduleId);
+	if (item.label?.trim() && !menuLabelByModuleId.has(moduleId)) {
+		menuLabelByModuleId.set(moduleId, item.label.trim());
+	}
+}
+
+const moduleOrder = (id: string) => {
+	const explicitIndex = homepageModules.order.indexOf(id);
+	if (explicitIndex >= 0) return explicitIndex;
+	const menuIdx = menuOrderIds.indexOf(id);
+	return menuIdx >= 0 ? 50 + menuIdx : 99;
+};
+const { siteTitle, siteDescription } = resolveBlogSiteIdentity(settings, {
+	description: theme.siteMetaDescription,
+});
+
+const db = (env as { DB?: D1Database } | undefined)?.DB;
+const engagementScores = await getEngagementPopularityScores(db);
+
+// Prefer the explicitly featured post; fall back to the newest published story.
+const featuredPost = !isDeleted("featured")
+	? posts.find((post) => (post.data as typeof post.data & { is_featured?: boolean }).is_featured === true) ?? posts[0] ?? null
+	: null;
+const hasMorePosts = posts.length > 7;
+
+const latestCfg = getSection("latest");
+const gridPosts = !isDeleted("latest")
+	? posts.filter((post) => post.data.id !== featuredPost?.data.id).slice(0, latestCfg.limit)
+	: [];
+
+const popularCfg = getSection("popular");
+const deprioritizeIds = new Set<string>([
+	...(featuredPost ? [featuredPost.data.id] : []),
+	...gridPosts.map((p) => p.data.id),
+]);
+const popularRanked = sortEntriesByPopularity(posts, engagementScores, deprioritizeIds);
+const popularPosts = !isDeleted("popular") ? popularRanked.slice(0, popularCfg.limit) : [];
+
+const topicDefaultLabels = new Map(BUILT_IN_TOPIC_DEFINITIONS.map((def) => [`topic-${def.key}`, def.label]));
+const topicSlugMap = new Map(BUILT_IN_TOPIC_DEFINITIONS.map((def) => [`topic-${def.key}`, def.matches]));
+const editorialDefaultLabels = new Map(BUILT_IN_EDITORIAL_DEFINITIONS.map((def) => [`editorial-${def.key}`, def.label]));
+const categoryTermsBySlug = new Map(categoryResult.data.map((t) => [t.slug.toLowerCase(), t]));
+const editorialTermsBySlug = new Map(editorialResult.data.map((t) => [t.slug.toLowerCase(), t]));
+const tagTermsBySlug = new Map(tagResult.data.map((t) => [t.slug.toLowerCase(), t]));
+
+async function loadTaxonomyPosts(taxonomy: "category" | "editorial-collection" | "tag", slug: string, limit: number) {
+	const result = await getEmDashCollection("posts", {
+		status: "published",
+		where: { [taxonomy]: slug },
+		orderBy: { published_at: "desc" },
+		limit: limit + 1,
+	});
+	if (Astro.cache?.enabled) Astro.cache.set(result.cacheHint);
+	const entries = result.entries
+		.filter((entry) => entry.data.id !== featuredPost?.data.id)
+		.slice(0, limit);
+	const entryTags = await getTermsForEntries(
+		"posts",
+		entries.map((entry) => entry.data.id),
+		"tag",
+	);
+	return entries.map((post) => ({
+		post,
+		tags: (entryTags.get(post.data.id) ?? []).slice(0, 2).map((tag) => ({ slug: tag.slug, label: tag.label })),
+	}));
+}
+
+interface DynamicSectionRender {
+	id: string;
+	cfg: ReturnType<typeof getSection>;
+	title: string;
+	subtitle: string;
+	ctaLabel: string;
+	ctaHref: string;
+	posts: Array<{ post: (typeof posts)[number]; tags: Array<{ slug: string; label: string }> }>;
+	showArrowIcon: boolean;
+}
+
+const postCollectionSections: DynamicSectionRender[] = [];
+const customBlockSections: Array<{ id: string; cfg: ReturnType<typeof getSection> }> = [];
+
+// Core Latest & Popular
+const coreEntryIds = [
+	...new Set([
+		...(featuredPost ? [featuredPost.data.id] : []),
+		...gridPosts.map((p) => p.data.id),
+		...popularPosts.map((p) => p.data.id),
+	]),
+];
+const coreTagsByEntry = await getTermsForEntries("posts", coreEntryIds, "tag");
+const toTaggedCore = (entries: typeof posts) =>
+	entries.map((post) => ({
+		post,
+		tags: (coreTagsByEntry.get(post.data.id) ?? []).map((t) => ({ slug: t.slug, label: t.label })),
+	}));
+const featuredTags = featuredPost ? toTaggedCore([featuredPost])[0].tags : [];
+
+if (gridPosts.length > 0 && !isDeleted("latest")) {
+	postCollectionSections.push({
+		id: "latest",
+		cfg: latestCfg,
+		title: latestCfg.title || "Latest Stories",
+		subtitle: latestCfg.subtitle,
+		ctaLabel: hasMorePosts || latestCfg.ctaLabel ? (latestCfg.ctaLabel || "View all") : "",
+		ctaHref: latestCfg.ctaHref || "/posts",
+		posts: toTaggedCore(gridPosts),
+		showArrowIcon: true,
+	});
+}
+if (popularPosts.length > 0 && !isDeleted("popular")) {
+	postCollectionSections.push({
+		id: "popular",
+		cfg: popularCfg,
+		title: popularCfg.title || "Popular Stories",
+		subtitle: popularCfg.subtitle,
+		ctaLabel: hasMorePosts || popularCfg.ctaLabel ? (popularCfg.ctaLabel || "View popular") : "",
+		ctaHref: popularCfg.ctaHref || "/posts?sort=popular",
+		posts: toTaggedCore(popularPosts),
+		showArrowIcon: true,
+	});
+}
+
+// Auto-discovered categories & editorial collections
+const autoCategoryIds: string[] = [];
+for (const term of categoryResult.data) {
+	const moduleId = resolveCategoryModuleId(term.slug, term.label);
+	if (!moduleId || deletedSet.has(moduleId)) continue;
+	if (!homepageModules.autoSyncCategories && !homepageModules.order.includes(moduleId)) continue;
+	if (!autoCategoryIds.includes(moduleId)) autoCategoryIds.push(moduleId);
+}
+const autoEditorialIds: string[] = [];
+for (const term of editorialResult.data) {
+	const moduleId = resolveEditorialModuleId(term.slug);
+	if (!moduleId || deletedSet.has(moduleId)) continue;
+	if (!homepageModules.autoSyncCategories && !homepageModules.order.includes(moduleId)) continue;
+	if (!autoEditorialIds.includes(moduleId)) autoEditorialIds.push(moduleId);
+}
+const autoTagIds: string[] = menuOrderIds.filter((id) => id.startsWith("tag:") && !deletedSet.has(id));
+
+const candidateDynamicIds = [
+	...new Set([
+		...homepageModules.order.filter(
+			(id) =>
+				!deletedSet.has(id) &&
+				id !== "featured" &&
+				id !== "visual-stories" &&
+				id !== "latest" &&
+				id !== "popular" &&
+				id !== "newsletter",
+		),
+		...autoCategoryIds,
+		...autoEditorialIds,
+		...autoTagIds,
+	]),
+];
+
+const dynamicRendered = await Promise.all(
+	candidateDynamicIds.map(async (id) => {
+		const cfg = getSection(id);
+		if (id === "custom-html" || cfg.kind === "custom") {
+			const hasContent = Boolean(cfg.title || cfg.subtitle || cfg.customHtml || (cfg.ctaLabel && cfg.ctaHref));
+			return hasContent ? ({ kind: "custom" as const, id, cfg }) : null;
+		}
+		if (cfg.kind === "latest") {
+			const slice = posts.filter((p) => p.data.id !== featuredPost?.data.id).slice(0, cfg.limit);
+			if (!slice.length) return null;
+			const tags = await getTermsForEntries("posts", slice.map((p) => p.data.id), "tag");
+			return {
+				kind: "posts" as const,
+				section: {
+					id,
+					cfg,
+					title: cfg.title || "Latest Stories",
+					subtitle: cfg.subtitle,
+					ctaLabel: cfg.ctaLabel || "View all",
+					ctaHref: cfg.ctaHref || "/posts",
+					posts: slice.map((post) => ({
+						post,
+						tags: (tags.get(post.data.id) ?? []).slice(0, 2).map((t) => ({ slug: t.slug, label: t.label })),
+					})),
+					showArrowIcon: true,
+				},
+			};
+		}
+		if (cfg.kind === "popular") {
+			const slice = popularRanked.slice(0, cfg.limit);
+			if (!slice.length) return null;
+			const tags = await getTermsForEntries("posts", slice.map((p) => p.data.id), "tag");
+			return {
+				kind: "posts" as const,
+				section: {
+					id,
+					cfg,
+					title: cfg.title || "Popular Stories",
+					subtitle: cfg.subtitle,
+					ctaLabel: cfg.ctaLabel || "View popular",
+					ctaHref: cfg.ctaHref || "/posts?sort=popular",
+					posts: slice.map((post) => ({
+						post,
+						tags: (tags.get(post.data.id) ?? []).slice(0, 2).map((t) => ({ slug: t.slug, label: t.label })),
+					})),
+					showArrowIcon: true,
+				},
+			};
+		}
+		if (id.startsWith("topic-") || id.startsWith("cat:") || cfg.kind === "category") {
+			const matchSlugs = topicSlugMap.get(id);
+			const term = matchSlugs
+				? categoryResult.data.find(
+						(item) =>
+							matchSlugs.includes(item.slug.toLowerCase()) ||
+							matchSlugs.includes(item.label.toLowerCase().replace(/\s+/g, "-")),
+					)
+				: categoryTermsBySlug.get(cfg.sourceSlug);
+			if (!term) return null;
+			const items = await loadTaxonomyPosts("category", term.slug, cfg.limit);
+			if (!items.length) return null;
+			return {
+				kind: "posts" as const,
+				section: {
+					id,
+					cfg,
+					title: cfg.title || topicDefaultLabels.get(id) || menuLabelByModuleId.get(id) || term.label,
+					subtitle: cfg.subtitle,
+					ctaLabel: cfg.ctaLabel || "Explore topic",
+					ctaHref: cfg.ctaHref || `/category/${term.slug}`,
+					posts: items,
+					showArrowIcon: false,
+				},
+			};
+		}
+		if (id.startsWith("editorial-") || id.startsWith("col:") || cfg.kind === "editorial") {
+			const targetSlug = id.startsWith("editorial-") ? id.slice("editorial-".length) : cfg.sourceSlug;
+			const term = editorialTermsBySlug.get(targetSlug);
+			if (!term) return null;
+			const items = await loadTaxonomyPosts("editorial-collection", term.slug, cfg.limit);
+			if (!items.length) return null;
+			return {
+				kind: "posts" as const,
+				section: {
+					id,
+					cfg,
+					title: cfg.title || editorialDefaultLabels.get(id) || menuLabelByModuleId.get(id) || term.label,
+					subtitle: cfg.subtitle,
+					ctaLabel: cfg.ctaLabel || "Explore collection",
+					ctaHref: cfg.ctaHref || `/editorial-collection/${term.slug}`,
+					posts: items,
+					showArrowIcon: false,
+				},
+			};
+		}
+		if (id.startsWith("tag:") || cfg.kind === "tag") {
+			const term = tagTermsBySlug.get(cfg.sourceSlug);
+			if (!term) return null;
+			const items = await loadTaxonomyPosts("tag", term.slug, cfg.limit);
+			if (!items.length) return null;
+			return {
+				kind: "posts" as const,
+				section: {
+					id,
+					cfg,
+					title: cfg.title || menuLabelByModuleId.get(id) || term.label,
+					subtitle: cfg.subtitle,
+					ctaLabel: cfg.ctaLabel || "Explore tag",
+					ctaHref: cfg.ctaHref || `/tag/${term.slug}`,
+					posts: items,
+					showArrowIcon: false,
+				},
+			};
+		}
+		return null;
+	}),
+);
+
+for (const entry of dynamicRendered) {
+	if (!entry) continue;
+	if (entry.kind === "custom") customBlockSections.push({ id: entry.id, cfg: entry.cfg });
+	else postCollectionSections.push(entry.section);
+}
+
+const plainPostParam = Astro.url.searchParams.get("p")?.trim();
+let matchedPlainPost = null;
+if (plainPostParam) {
+	const { entry: foundPlain } = await getEmDashEntry("posts", plainPostParam);
+	if (foundPlain) {
+		if (permalink.preset === "plain") {
+			matchedPlainPost = foundPlain;
+		} else if (permalink.redirectOldUrls) {
+			const canonicalPath = formatPostPermalink(foundPlain, permalink);
+			return Astro.redirect(canonicalPath, 301);
+		}
+	}
+}
+
+const gridLayoutClass = (layout: string) =>
+	layout === "grid-2" ? "post-grid post-grid--cols-2" : layout === "list" ? "post-grid post-grid--list" : "post-grid";
+---
+
+{matchedPlainPost ? (
+	<PostDetail post={matchedPlainPost} slug={matchedPlainPost.id} />
+) : (
+<Base title={siteTitle} description={siteDescription}>
+	<div class="home-modules" data-home-modules>
+	{
+		posts.length === 0 ? (
+			<section class="band section" data-home-module="empty">
+				<div class="frame">
+					<div class="empty-state">
+						<p class="eyebrow">Independent technology publication</p>
+						<h2 class="empty-state__title">Our next story is in the works.</h2>
+						<p class="empty-state__text">
+							{siteTitle || "MRKRN"} explores the systems, ideas, and people shaping technology. New stories will appear here soon.
+						</p>
+						<nav class="empty-state__topics" aria-label="Browse publication topics">
+							<a href="/category/ai-machine-learning">AI &amp; Machine Learning</a>
+							<a href="/category/cybersecurity-privacy">Cybersecurity &amp; Privacy</a>
+							<a href="/category/software-development">Software &amp; Development</a>
+							<a href="/category/cloud-infrastructure">Cloud &amp; Infrastructure</a>
+							<a href="/category/hardware-devices">Hardware &amp; Devices</a>
+							<a href="/category/internet-networks">Internet &amp; Networks</a>
+							<a href="/category/digital-policy-society">Digital Policy &amp; Society</a>
+						</nav>
+					</div>
+				</div>
+			</section>
+		) : (
+			<>
+				{featuredPost && !isDeleted("featured") && (
+					<section
+						id={getHomepageAnchorId("featured")}
+						class="band section"
+						data-home-module="featured"
+						hidden={!isModuleEnabled("featured")}
+						style={`order:${moduleOrder("featured")}`}
+					>
+						<div class="frame">
+							<PostCard
+								post={featuredPost}
+								tags={getSection("featured").showTags ? featuredTags : []}
+								variant="feature"
+								headingLevel={2}
+								priority
+							/>
+						</div>
+					</section>
+				)}
+				{visualStories.length > 0 && !isDeleted("visual-stories") && (
+					<section
+						id={getHomepageAnchorId("visual-stories")}
+						class="band section vs-shelf-section"
+						data-home-module="visual-stories"
+						hidden={!isModuleEnabled("visual-stories")}
+						style={`order:${moduleOrder("visual-stories")}`}
+					>
+						<div class="frame">
+							<div class="section-head">
+								<div>
+									<h2 class="section-head__title">{getSection("visual-stories").title || "Visual Stories"}</h2>
+									{getSection("visual-stories").subtitle && <p class="section-head__subtitle">{getSection("visual-stories").subtitle}</p>}
+								</div>
+								<a href={getSection("visual-stories").ctaHref || "/visual-stories"} class="arrow-link">
+									{getSection("visual-stories").ctaLabel || "All Visual Stories"}
+									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<path d="M5 12h14"></path>
+										<path d="m12 5 7 7-7 7"></path>
+									</svg>
+								</a>
+							</div>
+							<div class="vs-shelf" role="list">
+								{visualStories.slice(0, getSection("visual-stories").limit || 8).map((story) => (
+									<a href={getVisualStoryUrl(story.slug)} class="vs-tile vs-tile--shelf" role="listitem">
+										<div class="vs-tile__media">
+											{story.posterPortraitUrl ? (
+												<img src={story.posterPortraitUrl} alt={story.title} loading="lazy" decoding="async" />
+											) : (
+												<div class="vs-tile__fallback" />
+											)}
+											<span class="vs-tile__badge">{story.slides.length} slides</span>
+										</div>
+										<div class="vs-tile__body">
+											<span class="vs-tile__cat">{story.category}</span>
+											<h3 class="vs-tile__title">{story.title}</h3>
+										</div>
+									</a>
+								))}
+							</div>
+						</div>
+					</section>
+				)}
+
+				{postCollectionSections.map((section) => {
+					const headingId = `${getHomepageAnchorId(section.id)}-heading`;
+					return (
+						<section
+							id={getHomepageAnchorId(section.id)}
+							class="band section"
+							data-home-module={section.id}
+							hidden={!isModuleEnabled(section.id)}
+							style={`order:${moduleOrder(section.id)}`}
+							aria-labelledby={headingId}
+						>
+							<div class="frame">
+								<div class="section-head">
+									<div class="home-section__head-copy">
+										<h2 id={headingId} class="section-head__title" data-module-title>
+											{section.title}
+										</h2>
+										{section.subtitle && (
+											<p class="home-section__subtitle" data-module-subtitle>{section.subtitle}</p>
+										)}
+									</div>
+									{section.ctaLabel && (
+										<a href={section.ctaHref} class="arrow-link" data-module-cta>
+											{section.ctaLabel}
+											{section.showArrowIcon && (
+												<svg
+													viewBox="0 0 24 24"
+													fill="none"
+													stroke="currentColor"
+													stroke-width="1.75"
+													stroke-linecap="round"
+													stroke-linejoin="round"
+													aria-hidden="true"
+												>
+													<path d="M5 12h14" />
+													<path d="m12 5 7 7-7 7" />
+												</svg>
+											)}
+										</a>
+									)}
+								</div>
+								<div class={gridLayoutClass(section.cfg.layout)} data-module-grid>
+									{section.posts.map(({ post, tags }) => (
+										<PostCard
+											post={post}
+											tags={section.cfg.showTags ? tags : []}
+											variant="card"
+											headingLevel={3}
+										/>
+									))}
+								</div>
+							</div>
+						</section>
+					);
+				})}
+			</>
+		)
+	}
+	{customBlockSections.map(({ id, cfg }) => (
+		<section
+			id={getHomepageAnchorId(id)}
+			class="band section"
+			data-home-module={id}
+			hidden={!isModuleEnabled(id)}
+			style={`order:${moduleOrder(id)}`}
+		>
+			<div class="frame">
+				<div class="home-custom-block">
+					{cfg.subtitle && <p class="home-custom-block__eyebrow" data-module-subtitle>{cfg.subtitle}</p>}
+					{cfg.title && <h2 class="home-custom-block__title" data-module-title>{cfg.title}</h2>}
+					{cfg.customHtml && <div class="home-custom-block__html" set:html={cfg.customHtml} />}
+					{cfg.ctaLabel && cfg.ctaHref && (
+						<a class="btn home-custom-block__cta" href={cfg.ctaHref} data-module-cta>{cfg.ctaLabel}</a>
+					)}
+				</div>
+			</div>
+		</section>
+	))}
+	{!isDeleted("newsletter") && (
+		<section
+			class="band section newsletter-section"
+			id="newsletter"
+			data-home-module="newsletter"
+			data-newsletter
+			data-homepage-disabled={isModuleEnabled("newsletter") ? undefined : "true"}
+			data-input-size={theme.newsletterInputSize}
+			data-input-fill={theme.newsletterInputFillStyle}
+			data-input-shape={theme.newsletterInputShape}
+			data-btn-size={theme.newsletterButtonSize}
+			data-btn-width={theme.newsletterButtonWidth}
+			data-btn-fill={theme.newsletterButtonFillStyle}
+			data-btn-shape={theme.newsletterButtonShape}
+			style={`order:${moduleOrder("newsletter")}`}
+			hidden
+			aria-labelledby="newsletter-title"
+		>
+			<div class="frame newsletter-section__inner">
+				<div class="newsletter-section__copy">
+					<p class="eyebrow" data-newsletter-eyebrow>{theme.newsletterEyebrow}</p>
+					<h2 id="newsletter-title" class="section-head__title" data-newsletter-title>{theme.newsletterTitle}</h2>
+					<p data-newsletter-description>{theme.newsletterDescription}</p>
+				</div>
+				<form class="newsletter-form" data-newsletter-form>
+					<label class="sr-only" for="newsletter-email">Email address</label>
+					<input id="newsletter-email" name="email" type="email" autocomplete="email" maxlength="254" placeholder={theme.newsletterPlaceholder} data-newsletter-email required />
+					<label class="newsletter-form__consent"><input type="checkbox" name="consent" value="yes" required /> <span data-newsletter-consent-text>{theme.newsletterConsentLabel}</span></label>
+					<p class="newsletter-form__privacy" data-newsletter-privacy>{theme.newsletterPrivacyNote}</p>
+					<div class="newsletter-form__honeypot" aria-hidden="true"><label>Leave this field empty<input name="website" tabindex="-1" autocomplete="off" /></label></div>
+					<button class="btn" type="submit" data-newsletter-submit>{theme.newsletterButtonLabel}</button>
+					<p class="newsletter-form__status" data-newsletter-status role="status" aria-live="polite"></p>
+				</form>
+			</div>
+		</section>
+	)}
+	</div>
+	<script is:inline>
+		(async function () {
+			const root = document.querySelector("[data-home-modules]");
+			if (!root) return;
+			try {
+				const response = await fetch("/_emdash/api/plugins/mrkrn-studio/publicHomepageSettings", { headers: { Accept: "application/json" } });
+				if (!response.ok) return;
+				const payload = await response.json();
+				const modules = payload && payload.success && payload.data ? payload.data.modules : null;
+				if (!modules || !modules.enabled || !Array.isArray(modules.order)) return;
+				const deletedSet = new Set(Array.isArray(modules.deleted) ? modules.deleted : []);
+				const sections = modules.sections && typeof modules.sections === "object" ? modules.sections : {};
+				const nodes = Array.from(root.querySelectorAll("[data-home-module]"));
+				for (const node of nodes) {
+					const id = node.getAttribute("data-home-module");
+					if (!id) continue;
+					if (deletedSet.has(id)) {
+						node.hidden = true;
+						continue;
+					}
+					if (Object.prototype.hasOwnProperty.call(modules.enabled, id)) {
+						node.hidden = modules.enabled[id] === false;
+					}
+					const cfg = sections[id];
+					if (cfg && typeof cfg === "object") {
+						if (typeof cfg.title === "string" && cfg.title) {
+							const t = node.querySelector("[data-module-title]");
+							if (t) t.textContent = cfg.title;
+						}
+						const grid = node.querySelector("[data-module-grid]");
+						if (grid && typeof cfg.layout === "string") {
+							grid.classList.toggle("post-grid--cols-2", cfg.layout === "grid-2");
+							grid.classList.toggle("post-grid--list", cfg.layout === "list");
+						}
+					}
+				}
+				const byId = new Map(nodes.map((node) => [node.getAttribute("data-home-module"), node]));
+				for (const id of modules.order) { const node = byId.get(id); if (node) root.appendChild(node); }
+			} catch (error) {
+				console.warn("Homepage settings could not be loaded; using the default layout.", error);
+			}
+		})();
+	</script>
+</Base>
+)}
+
+<style>
+	.home-modules { display: flex; flex-direction: column; }
+	.home-modules > [hidden] { display: none !important; }
+	.newsletter-section[hidden] { display:none; }
+	.newsletter-section__inner { display:grid; grid-template-columns:minmax(0,1fr) minmax(280px,.8fr); align-items:center; gap:var(--spacing-8); }
+	.newsletter-section__copy p:last-child { color:var(--color-text-secondary); max-width:58ch; margin-block-start:var(--spacing-3); }
+	.newsletter-form { display:grid; gap:var(--spacing-3); }
+	.newsletter-form input[type=email] { width:100%; min-height:2.75rem; padding:.65rem 1rem; border:1px solid var(--glass-border-outer); border-radius:var(--radius-full); background:var(--glass-bg); backdrop-filter:var(--glass-blur-sm); -webkit-backdrop-filter:var(--glass-blur-sm); box-shadow:var(--glass-highlight); color:var(--color-text); }
+	.newsletter-form__consent { display:flex; align-items:flex-start; gap:.6rem; font-size:var(--font-size-xs); color:var(--color-text-secondary); }
+	.newsletter-form__consent input { margin-block-start:.2rem; }
+	.newsletter-form__honeypot { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+	.newsletter-form__status { min-height:1.3em; font-size:var(--font-size-sm); }
+	.newsletter-form__privacy { color:var(--color-text-secondary); font-size:var(--font-size-xs); line-height:1.5; }
+	@media(max-width:720px) { .newsletter-section__inner { grid-template-columns:1fr; } }
+	.home-intro {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: end;
+		gap: var(--spacing-6) var(--spacing-8);
+	}
+
+	/* Lifts the pill from the line box's bottom onto the last line's baseline */
+	.home-intro__rss {
+		margin-block-end: var(--spacing-2);
+	}
+
+	@media (max-width: 720px) {
+		.home-intro {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.home-intro__rss {
+			justify-self: start;
+			margin-block-end: 0;
+		}
+	}
+</style>

@@ -1,0 +1,76 @@
+{
+  "name": "mrkrn-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "emdash": {
+    "seed": "seed/seed.json"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "deploy": "astro build && node scripts/oneclick-deploy.mjs",
+    "deploy:worker": "astro build && wrangler deploy",
+    "typecheck": "astro check",
+	"test": "node --experimental-strip-types --test tests/*.test.ts",
+	"test:permalinks": "node --experimental-strip-types --test tests/page-url.test.ts tests/predeploy-safety.test.ts",
+	"test:engagement": "node --experimental-strip-types --test tests/engagement.test.ts tests/engagement-db.test.ts",
+	"test:site-title": "node --experimental-strip-types --test tests/site-title.test.ts",
+    "check:plugin-routes": "node scripts/check-plugin-routes.mjs",
+    "check:release-invariants": "node scripts/check-release-invariants.mjs"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^14.4.9",
+    "@astrojs/react": "^7.1.9",
+    "@emdash-cms/cloudflare": "1.7.1",
+    "astro": "^7.4.14",
+    "emdash": "1.7.1",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.10",
+    "@cloudflare/workers-types": "^5.20260820.1",
+    "lightningcss": "^1.33.0",
+    "wrangler": "^4.125.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0"
+  },
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "exports": {
+    "./plugins/appearance": "./src/plugins/appearance.mjs",
+    "./plugins/appearance/admin": "./src/plugins/admin/index.tsx"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DB": {
+        "description": "Cloudflare D1 database storing CMS content, settings, users, and reader engagement tables."
+      },
+      "MEDIA": {
+        "description": "Cloudflare R2 bucket storing uploaded images, media library assets, Visual Stories, and CMS backups."
+      },
+      "SESSION": {
+        "description": "Cloudflare KV namespace used by Astro/EmDash session storage."
+      },
+      "IMAGES": {
+        "description": "Cloudflare Images binding for responsive image transforms."
+      },
+      "EMDASH_ROOMS": {
+        "description": "Durable Object namespace for EmDash collaborative editorial sessions."
+      },
+      "EMDASH_ENCRYPTION_KEY": {
+        "description": "Optional (skippable): 32+ byte hex secret for CMS/plugin encryption. Leave empty and the deploy script auto-generates one for you."
+      },
+      "EMDASH_OAUTH_GOOGLE_CLIENT_ID": {
+        "description": "Optional (skippable): Google OAuth Client ID from [Google Cloud Console](https://console.cloud.google.com/apis/credentials) for Google Sign-In. Leave empty to use built-in Passkey login."
+      },
+      "EMDASH_OAUTH_GOOGLE_CLIENT_SECRET": {
+        "description": "Optional (skippable): Google OAuth Client Secret (authorized redirect URI: `https://<your-domain>/_emdash/api/auth/oauth/google/callback`). Leave empty to skip."
+      }
+    }
+  }
+}

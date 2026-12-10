@@ -1,0 +1,2734 @@
+---
+import { getEmDashCollection, getMenuWithCacheHint, getSiteSettingsWithCacheHint } from "emdash";
+import {
+	EmDashHead,
+	EmDashBodyStart,
+	EmDashBodyEnd,
+} from "emdash/ui";
+import { createPublicPageContext } from "emdash/page";
+import LiveSearch from "emdash/ui/search";
+import { Font } from "astro:assets";
+import { getSiteLocale, isRtlLanguage } from "../utils/locale";
+import { composeDocumentTitle, resolveBlogSiteIdentity } from "../utils/site-identity";
+import { CMS_STATIC_PAGE_SLUGS, getPageUrl } from "../utils/page-url";
+import { resolveSectionMenuLink } from "../utils/homepage-sync";
+import { getServerThemeContext } from "../utils/theme-settings-ssr";
+import { formatThemeColorWithOpacity } from "../utils/theme-settings.mjs";
+import { resolveSeoTemplate } from "../utils/seo-studio";
+import {
+	buildGoogleFontsStylesheetUrl,
+	getLogoFontStacks,
+	getLogoGeometry,
+	renderLogoBoxesSvgInner,
+} from "../utils/brand-svg.mjs";
+import "../styles/tokens.css";
+import "../styles/theme.css";
+
+interface Props {
+	title: string;
+	pageTitle?: string | null;
+	description?: string | null;
+	image?: string | null;
+	canonical?: string | null;
+	robots?: string | null;
+	type?: "website" | "article";
+	publishedTime?: string | null;
+	modifiedTime?: string | null;
+	author?: string | null;
+	/** Pass content reference for plugin page contributions on content pages */
+	content?: { collection: string; id: string; slug?: string | null };
+}
+
+const {
+	title,
+	pageTitle,
+	description: rawDescription,
+	image,
+	canonical,
+	robots,
+	type = "website",
+	publishedTime,
+	modifiedTime,
+	author,
+	content,
+} = Astro.props;
+const [settingsResult, menuResult, { theme, homepageModules }] = await Promise.all([
+	getSiteSettingsWithCacheHint(),
+	getMenuWithCacheHint("primary"),
+	getServerThemeContext(Astro.url.origin),
+]);
+if (Astro.cache?.enabled) {
+	Astro.cache.set(settingsResult.cacheHint);
+	Astro.cache.set(menuResult.cacheHint);
+}
+
+const { siteTitle, siteTagline, siteLogo, siteFavicon, siteFaviconType } = resolveBlogSiteIdentity(
+	settingsResult.data,
+	{ description: theme.siteMetaDescription },
+);
+const description = rawDescription ?? (theme.siteMetaDescription || undefined);
+const cmsSeo = (
+	settingsResult.data as
+		| {
+				staging?: boolean;
+				seo?: {
+					titleSeparator?: string;
+					defaultOgImage?: { url?: string };
+					googleVerification?: string;
+					bingVerification?: string;
+				};
+		  }
+		| undefined
+)?.seo;
+const isStagingSite = (settingsResult.data as { staging?: boolean } | undefined)?.staging === true;
+
+type SocialProfiles = {
+	twitter?: string;
+	github?: string;
+	facebook?: string;
+	instagram?: string;
+	linkedin?: string;
+	youtube?: string;
+};
+const socialProfiles = (settingsResult.data as typeof settingsResult.data & { social?: SocialProfiles }).social ?? {};
+function socialHref(customVal: string | undefined, fallbackVal: string | undefined, baseUrl: string, preserveAt = false): string | null {
+	const raw = (customVal?.trim() || fallbackVal?.trim() || "");
+	if (!raw) return null;
+	if (/^https?:\/\//i.test(raw)) {
+		try {
+			const parsed = new URL(raw);
+			return (parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password ? parsed.href : null;
+		} catch {
+			return null;
+		}
+	}
+	const cleaned = raw.replace(/^\/+/, "");
+	const path = preserveAt ? cleaned : cleaned.replace(/^@/, "");
+	if (!path || !/^[a-zA-Z0-9._@/-]+$/.test(path) || path.split("/").some((part) => part === "." || part === "..")) return null;
+	return `${baseUrl}${path}`;
+}
+const socialLinks = [
+	{ key: "twitter", label: "X", href: socialHref(theme.socialTwitter, socialProfiles.twitter, "https://x.com/") },
+	{ key: "github", label: "GitHub", href: socialHref(theme.socialGithub, socialProfiles.github, "https://github.com/") },
+	{ key: "instagram", label: "Instagram", href: socialHref(theme.socialInstagram, socialProfiles.instagram, "https://www.instagram.com/") },
+	{ key: "facebook", label: "Facebook", href: socialHref(theme.socialFacebook, socialProfiles.facebook, "https://www.facebook.com/") },
+	{ key: "linkedin", label: "LinkedIn", href: socialHref(theme.socialLinkedin, socialProfiles.linkedin, "https://www.linkedin.com/") },
+	{ key: "youtube", label: "YouTube", href: socialHref(theme.socialYoutube, socialProfiles.youtube, "https://www.youtube.com/", true) },
+	{ key: "telegram", label: "Telegram", href: socialHref(theme.socialTelegram, undefined, "https://t.me/") },
+].filter((item): item is { key: string; label: string; href: string } => Boolean(item.href));
+
+
+const fullTitle = composeDocumentTitle(
+	title,
+	siteTitle,
+	siteTagline,
+	theme.seoTitleSeparator || cmsSeo?.titleSeparator || "",
+);
+
+const menu = menuResult.data;
+const menuItems = [...(menu?.items ?? [])];
+const deletedHomeIds = new Set(homepageModules.deleted);
+const requiredTopicNavigation = [
+	{ id: "fallback-home", moduleId: "", type: "custom" as const, label: "Home", url: "/", children: [] },
+	{ id: "fallback-ai", moduleId: "topic-ai", type: "custom" as const, label: "AI", url: "/category/ai-machine-learning", children: [] },
+	{ id: "fallback-cybersecurity", moduleId: "topic-cybersecurity", type: "custom" as const, label: "Cybersecurity", url: "/category/cybersecurity-privacy", children: [] },
+	{ id: "fallback-software", moduleId: "topic-software", type: "custom" as const, label: "Software", url: "/category/software-development", children: [] },
+	{ id: "fallback-cloud", moduleId: "topic-cloud", type: "custom" as const, label: "Cloud", url: "/category/cloud-infrastructure", children: [] },
+	{ id: "fallback-hardware", moduleId: "topic-hardware", type: "custom" as const, label: "Hardware", url: "/category/hardware-devices", children: [] },
+	{ id: "fallback-internet", moduleId: "topic-internet", type: "custom" as const, label: "Internet", url: "/category/internet-networks", children: [] },
+	{ id: "fallback-policy", moduleId: "topic-digital-policy", type: "custom" as const, label: "Digital Policy", url: "/category/digital-policy-society", children: [] },
+];
+for (const requiredItem of requiredTopicNavigation) {
+	if (requiredItem.moduleId && deletedHomeIds.has(requiredItem.moduleId)) continue;
+	if (!menuItems.some((item) => item.url === requiredItem.url || item.label.toLowerCase() === requiredItem.label.toLowerCase())) {
+		menuItems.push(requiredItem);
+	}
+}
+const syncedMenuStart: Array<{ id: string; type: "custom"; label: string; url: string; children: [] }> = [];
+const syncedMenuEnd: Array<{ id: string; type: "custom"; label: string; url: string; children: [] }> = [];
+const existingMenuUrls = new Set(menuItems.map((item) => item.url.replace(/\/$/, "") || "/"));
+const existingMenuLabels = new Set(menuItems.map((item) => item.label.trim().toLowerCase()));
+for (const modId of homepageModules.order) {
+	if (deletedHomeIds.has(modId) || homepageModules.enabled[modId] === false) continue;
+	const cfg = homepageModules.sections[modId];
+	if (!cfg?.syncToMenu) continue;
+	const target = resolveSectionMenuLink(modId, cfg);
+	const normalizedUrl = target.href.replace(/\/$/, "") || "/";
+	const normalizedLabel = target.label.trim().toLowerCase();
+	if (!normalizedLabel || existingMenuUrls.has(normalizedUrl) || existingMenuLabels.has(normalizedLabel)) continue;
+	existingMenuUrls.add(normalizedUrl);
+	existingMenuLabels.add(normalizedLabel);
+	const navEntry = {
+		id: `home-sync-${modId}`,
+		type: "custom" as const,
+		label: target.label.trim(),
+		url: target.href,
+		children: [] as [],
+	};
+	if (cfg.menuPosition === "start") syncedMenuStart.push(navEntry);
+	else syncedMenuEnd.push(navEntry);
+}
+if (syncedMenuStart.length > 0) {
+	const homeIdx = menuItems.findIndex((item) => item.url === "/");
+	menuItems.splice(homeIdx >= 0 ? homeIdx + 1 : 0, 0, ...syncedMenuStart);
+}
+if (syncedMenuEnd.length > 0) {
+	menuItems.push(...syncedMenuEnd);
+}
+const footerPages: Array<{ href: string; label: string }> = [];
+let footerCursor: string | undefined;
+let footerPagesFetched = 0;
+do {
+	const result = await getEmDashCollection("pages", { status: "published", limit: 100, cursor: footerCursor });
+	if (result.error) throw result.error;
+	if (Astro.cache?.enabled) Astro.cache.set(result.cacheHint);
+	for (const page of result.entries) {
+		const slug = page.data.slug;
+		const label = page.data.title;
+		if (typeof slug === "string" && slug.trim() && typeof label === "string" && label.trim()) {
+			const url = getPageUrl(slug);
+			footerPages.push({ href: CMS_STATIC_PAGE_SLUGS.has(slug.toLowerCase()) ? `${url}/` : url, label });
+		}
+	}
+	footerCursor = result.nextCursor;
+	footerPagesFetched++;
+} while (footerCursor && footerPagesFetched < 100);
+if (footerCursor) throw new Error("Footer Pages pagination exceeded its safety limit.");
+if (theme.pagesPlacement === "header-only" || theme.pagesPlacement === "header-and-footer") {
+	const existingUrls = new Set(menuItems.map((item) => item.url.replace(/\/$/, "") || "/"));
+	const existingLabels = new Set(menuItems.map((item) => item.label.trim().toLowerCase()));
+	const headerPages = footerPages
+		.filter((page) => {
+			const cleanHref = page.href.replace(/\/$/, "") || "/";
+			return !existingUrls.has(cleanHref) && !existingLabels.has(page.label.trim().toLowerCase());
+		})
+		.map((page, index) => ({
+			id: `cms-page-${index}`,
+			type: "custom" as const,
+			label: page.label,
+			url: page.href,
+			children: [],
+		}));
+	if (theme.headerPagesPosition === "start") {
+		menuItems.unshift(...headerPages);
+	} else {
+		menuItems.push(...headerPages);
+	}
+}
+
+const TRAILING_SLASH = /\/$/;
+const currentPath = Astro.url.pathname.replace(TRAILING_SLASH, "") || "/";
+const isArchiveOrSearch = /^\/(?:posts|category|tag|author|search|editorial-collection)(?:\/|$)/.test(currentPath);
+const sepForTemplates = theme.seoTitleSeparator || cmsSeo?.titleSeparator || "|";
+const resolvedTemplatedTitle = (() => {
+	if (currentPath.startsWith("/category/") && theme.seoCategoryTitleTemplate) {
+		return resolveSeoTemplate(theme.seoCategoryTitleTemplate, { title, term: title, sitename: siteTitle, tagline: siteTagline, sep: sepForTemplates });
+	}
+	if (currentPath.startsWith("/tag/") && theme.seoTagTitleTemplate) {
+		return resolveSeoTemplate(theme.seoTagTitleTemplate, { title, term: title, sitename: siteTitle, tagline: siteTagline, sep: sepForTemplates });
+	}
+	if (currentPath === "/posts" && theme.seoArchiveTitleTemplate) {
+		return resolveSeoTemplate(theme.seoArchiveTitleTemplate, { title, term: title, sitename: siteTitle, tagline: siteTagline, sep: sepForTemplates });
+	}
+	return fullTitle;
+})();
+const baseRobots =
+	robots ??
+	(isStagingSite
+		? "noindex, nofollow"
+		: isArchiveOrSearch && theme.seoArchiveNoindex
+			? "noindex, follow"
+			: theme.seoDefaultRobots !== "index, follow"
+				? theme.seoDefaultRobots
+				: undefined);
+const effectiveRobots =
+	theme.seoRichSnippetMaxPreview && (!baseRobots || !baseRobots.includes("noindex"))
+		? `${baseRobots || "index, follow"}, max-image-preview:large, max-snippet:-1, max-video-preview:-1`
+		: baseRobots;
+
+// Build public page context for plugin contributions
+// SEO data is passed here and rendered securely by EmDashHead
+const socialImage =
+	image ??
+	(theme.seoDefaultOgImageUrl || cmsSeo?.defaultOgImage?.url || new URL("/og-mrkrn.svg", Astro.url).toString());
+const pageCtx = createPublicPageContext({
+	Astro,
+	kind: content ? "content" : "custom",
+	pageType: type,
+	title: resolvedTemplatedTitle,
+	pageTitle: pageTitle ?? title,
+	description,
+	canonical,
+	image: socialImage,
+	content,
+	seo: { ogImage: socialImage, robots: effectiveRobots },
+	articleMeta: { publishedTime, modifiedTime, author },
+	siteName: siteTitle,
+});
+
+// Check if user is logged in (for showing admin link)
+const isLoggedIn = !!Astro.locals.user;
+
+/** "page" for the current page, "true" for its parent section (e.g. Posts on a post). */
+function navCurrent(url: string): "page" | "true" | undefined {
+	let target: URL;
+	try {
+		target = new URL(url, Astro.url);
+	} catch {
+		return undefined;
+	}
+	if (target.origin !== Astro.url.origin || target.hash) return undefined;
+	if (target.search && target.search !== Astro.url.search) return undefined;
+	const path = target.pathname.replace(TRAILING_SLASH, "") || "/";
+	if (path === currentPath) return "page";
+	if (path !== "/" && currentPath.startsWith(`${path}/`)) return "true";
+	return undefined;
+}
+
+const lang = theme.siteLanguage || getSiteLocale() || "en";
+const textDir = isRtlLanguage(lang) ? "rtl" : "ltr";
+const year = new Date().getFullYear();
+const canonicalUrl = canonical ? new URL(canonical, Astro.url).toString() : Astro.url.href;
+const publisherId = new URL(Astro.url.origin + "/#organization").toString();
+const websiteId = new URL(Astro.url.origin + "/#website").toString();
+const schemaLogoUrl = new URL(
+	siteLogo?.url || theme.customPwa512Url || theme.customLogoUrl || "/pwa-icon-512.png",
+	Astro.url,
+).toString();
+const breadcrumbGraph =
+	theme.seoBreadcrumbSchemaEnabled && currentPath !== "/"
+		? [
+				{
+					"@type": "BreadcrumbList",
+					"@id": canonicalUrl + "#breadcrumb",
+					itemListElement: [
+						{ "@type": "ListItem", position: 1, name: siteTitle || "Home", item: Astro.url.origin + "/" },
+						{ "@type": "ListItem", position: 2, name: pageTitle ?? title, item: canonicalUrl },
+					],
+				},
+			]
+		: [];
+const structuredData = {
+	"@context": "https://schema.org",
+	"@graph": [
+		{
+			"@type": theme.seoSchemaOrgType || "Organization",
+			"@id": publisherId,
+			name: siteTitle,
+			url: Astro.url.origin + "/",
+			...(theme.seoSchemaOrgType === "Person"
+				? { image: schemaLogoUrl }
+				: { logo: { "@type": "ImageObject", url: schemaLogoUrl } }),
+			...(socialLinks.length ? { sameAs: socialLinks.map((item) => item.href) } : {}),
+		},
+		{
+			"@type": "WebSite",
+			"@id": websiteId,
+			name: siteTitle,
+			url: Astro.url.origin + "/",
+			inLanguage: lang,
+			publisher: { "@id": publisherId },
+		},
+		{
+			"@type": type === "article" ? (theme.seoArticleSchemaType || "Article") : "WebPage",
+			"@id": canonicalUrl + "#webpage",
+			url: canonicalUrl,
+			name: pageTitle ?? title,
+			inLanguage: lang,
+			isPartOf: { "@id": websiteId },
+			...(description ? { description } : {}),
+			...(type === "article" ? {
+				headline: pageTitle ?? title,
+				mainEntityOfPage: { "@id": canonicalUrl + "#webpage" },
+				publisher: { "@id": publisherId },
+				...(socialImage ? { image: socialImage } : {}),
+				...(publishedTime ? { datePublished: publishedTime } : {}),
+				...(modifiedTime ? { dateModified: modifiedTime } : {}),
+				...(author ? { author: { "@type": "Person", name: author } } : {}),
+			} : {}),
+		},
+		...breadcrumbGraph,
+	],
+};
+const logoGeo = getLogoGeometry(theme.brandBadgeText, theme.brandWordmarkText, theme.brandBadgeShape, {
+	badgeFontSize: theme.brandBadgeFontSize,
+	badgeOpacity: theme.brandBadgeOpacity,
+	wordmarkShape: theme.brandWordmarkShape,
+	wordmarkFontSize: theme.brandWordmarkFontSize,
+	wordmarkOpacity: theme.brandWordmarkOpacity,
+	box3Text: theme.brandBox3Text,
+	box3Shape: theme.brandBox3Shape,
+	box3FontSize: theme.brandBox3FontSize,
+	box3Opacity: theme.brandBox3Opacity,
+});
+const logoFonts = getLogoFontStacks(theme.siteFontPreset, theme.customFontFamily, {
+	badgeFontFamily: theme.logoBadgeFontFamily,
+	wordmarkFontFamily: theme.logoWordmarkFontFamily,
+	box3FontFamily: theme.logoBox3FontFamily,
+});
+const themeRootClass = [
+	theme.liquidGlassEnabled ? "" : "theme-flat",
+	theme.hoverAccentHighlight ? "" : "theme-no-hover-accent",
+].filter(Boolean).join(" ");
+const themeRootStyle = [
+	`--mrkrn-light-surface:${theme.lightSurface}`,
+	`--mrkrn-light-text:${theme.lightText}`,
+	`--mrkrn-light-muted:${theme.lightMutedText}`,
+	`--mrkrn-light-border:${theme.lightBorder}`,
+	`--mrkrn-dark-surface:${theme.darkSurface}`,
+	`--mrkrn-dark-text:${theme.darkText}`,
+	`--mrkrn-dark-muted:${theme.darkMutedText}`,
+	`--mrkrn-dark-border:${theme.darkBorder}`,
+	...(theme.headingColor ? [`--mrkrn-heading-color:${theme.headingColor}`] : []),
+	...(theme.customFontFamily ? [`--mrkrn-custom-font:${theme.customFontFamily}`] : []),
+	...(theme.headerFontFamily ? [`--mrkrn-font-header:${theme.headerFontFamily}`] : []),
+	...(theme.headingFontFamily ? [`--mrkrn-font-heading:${theme.headingFontFamily}`] : []),
+	...(theme.bodyFontFamily ? [`--mrkrn-font-body:${theme.bodyFontFamily}`, `--mrkrn-font-reading:${theme.bodyFontFamily}`] : []),
+	...(theme.footerFontFamily ? [`--mrkrn-font-footer:${theme.footerFontFamily}`] : []),
+	...(theme.footerTextColor ? [`--mrkrn-footer-text:${theme.footerTextColor}`] : []),
+	...(theme.footerAccentColor ? [`--mrkrn-footer-accent:${theme.footerAccentColor}`] : []),
+	...(theme.footerBgColor ? [`--mrkrn-footer-bg:${theme.footerBgColor}`] : []),
+	...(theme.navTextColor ? [`--mrkrn-nav-text:${theme.navTextColor}`] : []),
+	...(theme.navBgColor ? [`--mrkrn-nav-bg:${theme.navBgColor}`] : []),
+	...(theme.navActiveTextColor ? [`--mrkrn-nav-active-text:${theme.navActiveTextColor}`] : []),
+	...(theme.globalButtonBgColor ? [`--mrkrn-button-bg:${theme.globalButtonBgColor}`] : []),
+	...(theme.globalButtonTextColor ? [`--mrkrn-button-text:${theme.globalButtonTextColor}`] : []),
+	`--mrkrn-button-opacity:${theme.globalButtonOpacity}%`,
+	...(theme.scrollButtonBgColor ? [`--mrkrn-scroll-btn-bg:${theme.scrollButtonBgColor}`] : []),
+	...(theme.scrollButtonTextColor ? [`--mrkrn-scroll-btn-text:${theme.scrollButtonTextColor}`] : []),
+	`--mrkrn-scroll-btn-opacity:${theme.scrollButtonOpacity}%`,
+	...(theme.scrollbarColor ? [`--mrkrn-scrollbar-color:${theme.scrollbarColor}`] : []),
+	`--mrkrn-scrollbar-opacity:${theme.scrollbarOpacity}%`,
+	...(theme.readingProgressColor ? [`--mrkrn-progress-color:${theme.readingProgressColor}`] : []),
+	`--mrkrn-progress-opacity:${theme.readingProgressOpacity}%`,
+	`--mrkrn-progress-height:${theme.readingProgressHeight}px`,
+	...(theme.newsletterBgColor ? [`--mrkrn-newsletter-bg:${theme.newsletterBgColor}`] : []),
+	...(theme.newsletterTextColor ? [`--mrkrn-newsletter-text:${theme.newsletterTextColor}`] : []),
+	...(theme.newsletterEyebrowColor ? [`--mrkrn-newsletter-eyebrow:${theme.newsletterEyebrowColor}`] : []),
+	...(theme.newsletterBorderColor ? [`--mrkrn-newsletter-border:${theme.newsletterBorderColor}`] : []),
+	...(theme.newsletterButtonBgColor ? [`--mrkrn-newsletter-btn-bg:${theme.newsletterButtonBgColor}`] : []),
+	...(theme.newsletterButtonTextColor ? [`--mrkrn-newsletter-btn-text:${theme.newsletterButtonTextColor}`] : []),
+	...(theme.authorAvatarBgColor ? [`--mrkrn-author-avatar-bg:${theme.authorAvatarBgColor}`] : []),
+	...(theme.authorAvatarTextColor ? [`--mrkrn-author-avatar-text:${theme.authorAvatarTextColor}`] : []),
+	`--mrkrn-author-avatar-scale:${Number((theme.authorAvatarScale / 100).toFixed(2))}`,
+	`--mrkrn-author-avatar-opacity:${Number((theme.authorAvatarOpacity / 100).toFixed(2))}`,
+	`--mrkrn-author-avatar-font:${theme.authorAvatarFontFamily || logoFonts.badgeFont}`,
+	...(theme.authorNameBgColor ? [`--mrkrn-author-name-bg:${theme.authorNameBgColor}`] : []),
+	...(theme.authorNameColor ? [`--mrkrn-author-name-color:${theme.authorNameColor}`] : []),
+	...(theme.authorNameFontSize > 0 ? [`--mrkrn-author-name-size:${theme.authorNameFontSize}px`] : []),
+	`--mrkrn-author-name-opacity:${Number((theme.authorNameOpacity / 100).toFixed(2))}`,
+	`--mrkrn-author-name-font:${theme.authorNameFontFamily || logoFonts.wordmarkFont}`,
+	...(theme.authorBox3BgColor ? [`--mrkrn-author-box3-bg:${theme.authorBox3BgColor}`] : []),
+	...(theme.authorBox3Color ? [`--mrkrn-author-box3-color:${theme.authorBox3Color}`] : []),
+	...(theme.authorBox3FontSize > 0 ? [`--mrkrn-author-box3-size:${theme.authorBox3FontSize}px`] : []),
+	`--mrkrn-author-box3-opacity:${Number((theme.authorBox3Opacity / 100).toFixed(2))}`,
+	...(theme.authorBox3FontFamily ? [`--mrkrn-author-box3-font:${theme.authorBox3FontFamily}`] : []),
+	`--mrkrn-nav-tint:${theme.navTintOpacity}%`,
+	`--mrkrn-newsletter-input-width:${theme.newsletterInputWidth}%`,
+	`--mrkrn-newsletter-input-opacity:${theme.newsletterInputOpacity}%`,
+	`--mrkrn-newsletter-btn-opacity:${theme.newsletterButtonOpacity}%`,
+	`--mrkrn-brand-accent:${theme.brandAccentColor}`,
+	`--mrkrn-hover-accent:${theme.brandHoverColor}`,
+	`--mrkrn-brand-logo-opacity:${Number((theme.brandLogoOpacity / 100).toFixed(2))}`,
+	`--mrkrn-logo-max-width:${theme.logoMaxWidth}px`,
+	`--mrkrn-footer-logo-max-width:${theme.footerLogoMaxWidth}px`,
+].join(";");
+const googleFontsHref = buildGoogleFontsStylesheetUrl([
+	theme.customFontFamily,
+	theme.logoBadgeFontFamily,
+	theme.logoWordmarkFontFamily,
+	theme.logoBox3FontFamily,
+	theme.headerFontFamily,
+	theme.headingFontFamily,
+	theme.bodyFontFamily,
+	theme.footerFontFamily,
+	theme.authorAvatarFontFamily,
+	theme.authorNameFontFamily,
+	theme.authorBox3FontFamily,
+]);
+const logoSvgInnerMarkup = renderLogoBoxesSvgInner(logoGeo, logoFonts, {
+	brandAccentColor: theme.brandAccentColor,
+	brandBadgeTextColor: theme.brandBadgeTextColor,
+	brandWordmarkBgColor: theme.brandWordmarkBgColor,
+	brandWordmarkColor: theme.brandWordmarkColor,
+	brandBox3BgColor: theme.brandBox3BgColor,
+	brandBox3Color: theme.brandBox3Color,
+});
+const brandSignature = encodeURIComponent(
+	`${theme.brandBadgeShape}|${theme.brandBadgeText}|${theme.brandAccentColor}|${theme.brandBadgeTextColor}|${theme.brandFaviconOpacity}|${theme.siteFontPreset}|${theme.customFontFamily}|${theme.logoBadgeFontFamily}`,
+);
+const matchesDefaultStaticBrand =
+	theme.brandBadgeText === "MR" &&
+	theme.brandBadgeShape === "circle" &&
+	theme.brandAccentColor.toUpperCase() === "#FF4500" &&
+	theme.brandBadgeTextColor.toUpperCase() === "#FFFFFF" &&
+	theme.brandFaviconOpacity === 100;
+const useDynamicManifest = Boolean(
+	theme.customPwa192Url ||
+		theme.customPwa512Url ||
+		theme.customPwaMaskableUrl ||
+		theme.brandAccentColor.toUpperCase() !== "#FF4500" ||
+		(siteTitle && siteTitle !== "MRKRN"),
+);
+const manifestHref = useDynamicManifest
+	? `/api/site.webmanifest?v=${encodeURIComponent(`${siteTitle}|${theme.brandAccentColor}|${theme.customPwa192Url}|${theme.customPwa512Url}`)}`
+	: "/site.webmanifest";
+---
+
+<!doctype html>
+<html
+	lang={lang}
+	dir={textDir}
+	class={themeRootClass || undefined}
+	style={themeRootStyle}
+	data-font-preset={theme.siteFontPreset}
+	data-nav-shape={theme.navItemShape}
+	data-nav-fill={theme.navFillStyle}
+	data-button-fill={theme.globalButtonFillStyle}
+	data-button-shape={theme.globalButtonShape}
+	data-scroll-behavior={theme.scrollBehavior}
+	data-scrollbar-style={theme.scrollbarWidthStyle}
+	data-scroll-btn-pos={theme.scrollButtonPosition}
+	data-scroll-btn-mode={theme.scrollButtonMode}
+	data-scroll-btn-shape={theme.scrollButtonShape}
+	data-scroll-btn-size={theme.scrollButtonSize}
+	data-author-shape={theme.authorAvatarShape}
+	data-author-name-shape={theme.authorNameShape}
+	data-author-box3-shape={theme.authorBox3Shape}
+>
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="theme-color" content={formatThemeColorWithOpacity(theme.browserTabColor || theme.brandAccentColor, theme.browserTabOpacity, theme.brandAccentColor)} />
+		{siteFavicon ? (
+			<link rel="icon" href={siteFavicon} type={siteFaviconType ?? undefined} />
+		) : theme.customFavicon32Url ? (
+			<>
+				<link rel="icon" type="image/png" href={theme.customFavicon32Url} sizes="32x32" />
+				<link rel="icon" type="image/png" href={theme.customPwa192Url || theme.customFavicon32Url} sizes="192x192" />
+			</>
+		) : theme.autoFaviconEnabled ? (
+			<>
+				<link rel="icon" type="image/svg+xml" href={`/api/brand-favicon.svg?v=${brandSignature}`} sizes="any" />
+				{matchesDefaultStaticBrand && (
+					<>
+						<link rel="icon" type="image/png" href="/favicon-32.png" sizes="32x32" />
+						<link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+					</>
+				)}
+			</>
+		) : (
+			<>
+				<link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+				<link rel="icon" type="image/png" href="/favicon-32.png" sizes="32x32" />
+				<link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+			</>
+		)}
+		<link rel="apple-touch-icon" href={theme.customAppleTouchUrl || "/apple-touch-icon.png"} sizes="180x180" />
+		<link rel="manifest" href={manifestHref} />
+		<script is:inline>
+			// Register the PWA worker only on secure production origins.
+			if ("serviceWorker" in navigator && location.protocol === "https:") {
+				window.addEventListener("load", function () {
+					navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch(function (error) {
+						console.error("MRKRN service worker registration failed:", error);
+					});
+				});
+			}
+		</script>
+		<Font cssVariable="--font-body" preload />
+		<Font cssVariable="--font-reading" />
+		{googleFontsHref && <link rel="stylesheet" href={googleFontsHref} data-mrkrn-google-fonts />}
+		<title>{fullTitle}</title>
+		{theme.seoTwitterCardType !== "summary_large_image" && <meta name="twitter:card" content={theme.seoTwitterCardType} />}
+		{cmsSeo?.googleVerification && <meta name="google-site-verification" content={cmsSeo.googleVerification} />}
+		{cmsSeo?.bingVerification && <meta name="msvalidate.01" content={cmsSeo.bingVerification} />}
+		<EmDashHead page={pageCtx} />
+		<script type="application/ld+json" set:html={JSON.stringify(structuredData).replace(/</g, "\\u003c")} />
+		{theme.rssFeedEnabled && (
+			<link
+				rel="alternate"
+				type="application/rss+xml"
+				title={`${siteTitle} RSS Feed`}
+				href="/rss.xml"
+			/>
+		)}
+		{theme.openExternalLinksNewTab && (
+			<script is:inline>
+				document.addEventListener("DOMContentLoaded", function () {
+					var links = document.querySelectorAll("main a[href^='http']");
+					for (var i = 0; i < links.length; i++) {
+						var a = links[i];
+						try {
+							if (new URL(a.href).origin !== window.location.origin) {
+								a.setAttribute("target", "_blank");
+								a.setAttribute("rel", "noopener noreferrer");
+							}
+						} catch {}
+					}
+				});
+			</script>
+		)}
+		<script is:inline>
+			// Apply an explicit theme choice immediately to prevent flash.
+			// With no cookie, color-scheme: light dark follows the OS.
+			(function () {
+				var row = document.cookie.split("; ").find(function (item) {
+					return item.startsWith("theme=");
+				});
+				var theme = row ? row.slice(6) : null;
+				if (theme === "dark" || theme === "light") {
+					document.documentElement.classList.add(theme);
+				}
+			})();
+		</script>
+		<script is:inline>
+			// Show the install control only while the browser offers a PWA install prompt.
+			(function () {
+				var installPrompt = null;
+				var installButton = null;
+				var standalone = function () {
+					return window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: fullscreen)").matches || navigator.standalone === true;
+				};
+				function removeButton() {
+					if (installButton) installButton.remove();
+					installButton = null;
+				}
+				function showButton() {
+					if (standalone() || !installPrompt) { removeButton(); return; }
+					var actions = document.querySelector(".site-header__actions");
+					var themeButton = actions && actions.querySelector("[data-theme-toggle]");
+					if (!actions || !themeButton) return;
+					if (!installButton) {
+						installButton = document.createElement("button");
+						installButton.type = "button";
+						installButton.className = "theme-btn theme-toggle site-pwa-install";
+						installButton.setAttribute("aria-label", "Install MRKRN app");
+						installButton.title = "Install MRKRN app";
+						installButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M5 17v3h14v-3"/></svg>';
+						installButton.addEventListener("click", async function () {
+							if (!installPrompt) return;
+						var promptEvent = installPrompt;
+						installPrompt = null;
+						removeButton();
+						try {
+							await promptEvent.prompt();
+							await promptEvent.userChoice;
+						} catch (error) {
+							console.error("MRKRN install prompt failed:", error);
+						}
+					});
+						themeButton.insertAdjacentElement("afterend", installButton);
+					}
+				}
+				window.addEventListener("beforeinstallprompt", function (event) {
+					if (standalone()) return;
+					event.preventDefault();
+					installPrompt = event;
+					if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", showButton, { once: true });
+					else showButton();
+				});
+				window.addEventListener("appinstalled", function () {
+					installPrompt = null;
+					removeButton();
+				});
+				if (standalone()) removeButton();
+			})();
+		</script>
+	</head>
+	<body>
+		<div class="reading-progress" data-reading-progress hidden={!theme.readingProgressBarVisible} aria-hidden="true"></div>
+		<EmDashBodyStart page={pageCtx} />
+		<a href="#main" class="skip-link">Skip to content</a>
+		<header class="site-header">
+			<div class="frame site-header__inner">
+				<div class="site-header__brand-controls">
+				<a href="/" class="brand" aria-label={siteTitle ? `${siteTitle} — Home` : "Home"}>
+					{siteLogo?.url ? (
+						<img class="brand__logo" src={siteLogo.url} alt={siteLogo.alt || siteTitle || "Home"} />
+					) : theme.customLogoUrl ? (
+						<img class="brand__logo" src={theme.customLogoUrl} alt={siteTitle || "Home"} />
+					) : (
+						<svg class="brand__logo" viewBox={logoGeo.viewBox} role="img" aria-label={siteTitle || `${logoGeo.badge.text}${logoGeo.wordmark}${logoGeo.box3Text}`} xmlns="http://www.w3.org/2000/svg">
+							<Fragment set:html={logoSvgInnerMarkup} />
+						</svg>
+					)}
+				</a>
+				</div>
+				{
+					menuItems.length > 0 && (
+						<nav class="site-nav" aria-label="Main">
+							<ul>
+								{menuItems.map((item) => (
+									<li>
+										<a
+											href={item.url}
+											target={item.target}
+											rel={
+												item.target === "_blank"
+													? "noopener noreferrer"
+													: undefined
+											}
+											aria-current={navCurrent(item.url)}
+										>
+											{item.label}
+										</a>
+									</li>
+								))}
+							</ul>
+						</nav>
+					)
+				}
+				<div class="site-header__actions">
+					{type === "article" && (
+						<div class="reader-font-controls" hidden={!theme.headerFontControlsVisible} role="group" aria-label="Article text size">
+							<button type="button" class="reader-control" data-font-decrease aria-label="Decrease article text size" title="Decrease article text size">A−</button>
+							<button type="button" class="reader-control" data-font-increase aria-label="Increase article text size" title="Increase article text size">A+</button>
+						</div>
+					)}
+					<button type="button" class="theme-btn theme-toggle" data-theme-toggle hidden={!theme.headerThemeToggleVisible} aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">
+						<svg data-theme-sun viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+						<svg data-theme-moon viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"></path></svg>
+					</button>
+					<div class="site-search" role="search" aria-label="Site" hidden={!theme.headerSearchVisible}>
+						<svg
+							class="site-search__icon"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.75"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"
+							><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"
+							></path></svg
+						>
+						<LiveSearch
+							placeholder="Search"
+							class="site-search__field"
+							inputClass="site-search-input"
+							resultsClass="site-search-results"
+							resultClass="site-search-result"
+							collections={["posts", "pages"]}
+						/>
+					</div>
+					<a
+						href="/search"
+						class="icon-btn site-search-link"
+						aria-label="Search"
+						hidden={!theme.headerSearchVisible}
+					>
+						<svg
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.75"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"
+							><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"
+							></path></svg
+						>
+					</a>
+					{
+						isLoggedIn && (
+							<div class="site-header__reader-links">
+								<a href="/account/engagement" class="btn btn--ghost btn--sm nav-library">My Library</a>
+								<a href="/_emdash/admin" class="btn btn--ghost btn--sm nav-admin">Admin</a>
+							</div>
+						)
+					}
+				</div>
+			</div>
+		</header>
+		<script is:inline>
+			// Inline, so the height is set before the browser scrolls to a URL fragment
+			(function () {
+				var header = document.querySelector(".site-header");
+				function setHeight() {
+					document.documentElement.style.setProperty(
+						"--header-height",
+						header.offsetHeight + "px",
+					);
+				}
+				setHeight();
+				new ResizeObserver(setHeight).observe(header);
+			})();
+		</script>
+		{type === "article" && (
+			<script is:inline>
+				(function () {
+					var decrease = document.querySelector('[data-font-decrease]');
+					var increase = document.querySelector('[data-font-increase]');
+					var key = 'mrkrn:article-font-size:v1';
+					var size = 18;
+					try {
+						var saved = Number(localStorage.getItem(key));
+						if (Number.isInteger(saved) && saved >= 16 && saved <= 28) size = saved;
+					} catch (_) { /* Storage may be unavailable; controls remain usable for this page. */ }
+					function apply(persist) {
+						var article = document.querySelector('[data-post-content]');
+						if (article) article.style.fontSize = size + 'px';
+						if (decrease) decrease.disabled = size <= 16;
+						if (increase) increase.disabled = size >= 28;
+						if (persist) {
+							try { localStorage.setItem(key, String(size)); } catch (_) { /* Session-only fallback. */ }
+						}
+					}
+					if (decrease) decrease.addEventListener('click', function () { size = Math.max(16, size - 1); apply(true); });
+					if (increase) increase.addEventListener('click', function () { size = Math.min(28, size + 1); apply(true); });
+					if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { apply(false); }, { once: true });
+					else apply(false);
+				})();
+			</script>
+		)}
+
+		<main id="main" tabindex="-1">
+			<slot />
+		</main>
+
+		<footer
+			class="site-footer band"
+			data-footer-align={theme.footerAlign}
+			data-footer-layout={theme.footerLayout}
+			data-footer-pages-style={theme.footerPagesStyle}
+			data-footer-pages-align={theme.footerPagesPosition}
+			data-footer-order={theme.footerOrder}
+		>
+			<div class="frame site-footer__inner">
+				<a href="/" class="brand site-footer__logo" data-footer-section="logo" hidden={!theme.footerLogoVisible} aria-label={siteTitle ? `${siteTitle} — Home` : "Home"}>
+					{siteLogo?.url ? (
+						<img class="brand__logo site-footer__logo-media" src={siteLogo.url} alt={siteLogo.alt || siteTitle || "Home"} />
+					) : theme.customLogoUrl ? (
+						<img class="brand__logo site-footer__logo-media" src={theme.customLogoUrl} alt={siteTitle || "Home"} />
+					) : (
+						<svg class="brand__logo site-footer__logo-media" viewBox={logoGeo.viewBox} role="img" aria-label={siteTitle || `${logoGeo.badge.text}${logoGeo.wordmark}${logoGeo.box3Text}`} xmlns="http://www.w3.org/2000/svg">
+							<Fragment set:html={logoSvgInnerMarkup} />
+						</svg>
+					)}
+				</a>
+				{footerPages.length > 0 && (
+					<nav class="site-footer__pages" data-footer-section="pages" hidden={!(theme.footerPagesVisible && theme.pagesPlacement !== "header-only")} aria-label="Footer">
+						{footerPages.map((page) => <a href={page.href}>{page.label}</a>)}
+					</nav>
+				)}
+				{theme.footerSocialVisible && (theme.footerRssVisible || socialLinks.length > 0) && (
+					<nav class="site-footer__social" data-footer-section="social" aria-label="Social profiles">
+						{theme.footerRssVisible && (
+							<a href="/rss.xml" data-footer-rss aria-label="RSS feed" title="RSS feed">
+								<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+									<path fill="currentColor" d="M5 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-2 8v3a5 5 0 0 1 5 5h3a8 8 0 0 0-8-8Zm0-5v3c5.5 0 10 4.5 10 10h3C16 12.4 10.6 6 3 6Zm0 11a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"/>
+								</svg>
+							</a>
+						)}
+						{socialLinks.map((social) => (
+							<a href={social.href} target="_blank" rel="me noopener noreferrer" aria-label={social.label} title={social.label}>
+								<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+								{social.key === "twitter" && <path fill="currentColor" d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3l-4.9-7.2L5.7 22H2.5l7.3-8.4L2.1 2h6.5l4.4 6.6L18.9 2Zm-1.1 18h1.7L7.6 3.9H5.8L17.8 20Z" />}
+								{social.key === "github" && <path fill="currentColor" d="M12 .9a11.1 11.1 0 0 0-3.5 21.6c.6.1.8-.2.8-.5v-2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.2-1.2-1.5-1.2-1.5-1-.7.1-.7.1-.7 1.1.1 1.7 1.1 1.7 1.1 1 .1.7 2.2 3.3 1.7.1-.7.4-1.2.7-1.5-2.5-.3-5.1-1.3-5.1-5.5 0-1.2.4-2.1 1.1-2.9-.1-.3-.5-1.4.1-2.9 0 0 .9-.3 3 1.1a10.4 10.4 0 0 1 5.5 0c2.1-1.4 3-1.1 3-1.1.6 1.5.2 2.6.1 2.9.7.8 1.1 1.7 1.1 2.9 0 4.2-2.6 5.2-5.1 5.5.4.3.8 1 .8 2v2.9c0 .3.2.6.8.5A11.1 11.1 0 0 0 12 .9Z" />}
+								{social.key === "instagram" && <><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.5" cy="6.5" r="1.2" fill="currentColor"/></>}
+								{social.key === "facebook" && <path fill="currentColor" d="M13.5 22v-8h2.7l.4-3.1h-3.1v-2c0-.9.3-1.5 1.6-1.5h1.7V4.6c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3v2.1H7.3V14h2.8v8h3.4Z"/>}
+								{social.key === "linkedin" && <path fill="currentColor" d="M5.2 8.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM3.5 10h3.4v10.5H3.5V10Zm5.5 0h3.2v1.4h.1a3.5 3.5 0 0 1 3.1-1.7c3.3 0 3.9 2.1 3.9 4.8v6h-3.4v-5.3c0-1.3 0-2.9-1.8-2.9s-2.1 1.4-2.1 2.8v5.4H9V10Z"/>}
+								{social.key === "youtube" && <><path fill="currentColor" d="M23 7.1a2.9 2.9 0 0 0-2-2C19.2 4.6 12 4.6 12 4.6s-7.2 0-9 .5a2.9 2.9 0 0 0-2 2A30 30 0 0 0 .5 12a30 30 0 0 0 .5 4.9 2.9 2.9 0 0 0 2 2c1.8.5 9 .5 9 .5s7.2 0 9-.5a2.9 2.9 0 0 0 2-2A30 30 0 0 0 23.5 12a30 30 0 0 0-.5-4.9Z"/><path fill="var(--color-bg)" d="m9.7 15.4 6-3.4-6-3.4v6.8Z"/></>}
+								{social.key === "telegram" && <path fill="currentColor" d="M21.9 4.2 18.8 19c-.2 1-.8 1.3-1.7.8l-4.7-3.5-2.3 2.2c-.3.3-.5.5-1 .5l.3-4.8L18.1 6.3c.4-.3-.1-.5-.6-.2L6.7 12.9 2 11.4c-1-.3-1-1 .2-1.5l18.3-7c.8-.3 1.6.2 1.4 1.3Z"/>}
+							</svg>
+							</a>
+						))}
+					</nav>
+				)}
+				{theme.footerCustomHtml ? (
+					<div class="site-footer__meta site-footer__custom" data-footer-section="meta" set:html={theme.footerCustomHtml} />
+				) : (
+					<p class="site-footer__meta" data-footer-section="meta">Copyright © {year}{" "}<a href="/">{siteTitle || "MRKRN"}</a>. All rights reserved.</p>
+				)}
+				<button type="button" class="site-footer__cookie-btn" data-mrkrn-cookie-settings hidden>Cookie Preferences</button>
+			</div>
+		</footer>
+
+		<aside class="mrkrn-consent" data-mrkrn-consent-banner role="dialog" aria-modal="false" aria-labelledby="mrkrn-consent-title" hidden>
+			<h2 id="mrkrn-consent-title" class="mrkrn-consent__title" data-consent-title>Privacy &amp; Cookie Preferences</h2>
+			<p class="mrkrn-consent__body" data-consent-body>
+				<span>We use essential storage for site functionality and optional analytics cookies to understand readership without slowing down your experience.</span>{" "}
+				<a href="/privacy" data-consent-privacy-link>Privacy Policy</a>
+			</p>
+			<div class="mrkrn-consent__prefs" data-consent-prefs hidden>
+				<label class="mrkrn-consent__toggle">
+					<span><strong>Essential Storage</strong> (always active)</span>
+					<input type="checkbox" checked disabled />
+				</label>
+				<label class="mrkrn-consent__toggle">
+					<span><strong>Analytics &amp; Telemetry</strong> (GA4 / Tag Manager)</span>
+					<input type="checkbox" data-consent-toggle-analytics />
+				</label>
+				<label class="mrkrn-consent__toggle">
+					<span><strong>Marketing &amp; Ad Personalization</strong></span>
+					<input type="checkbox" data-consent-toggle-marketing />
+				</label>
+			</div>
+			<div class="mrkrn-consent__actions">
+				<button type="button" class="btn btn--ghost btn--sm" data-consent-customize>Customize</button>
+				<button type="button" class="btn btn--ghost btn--sm" data-consent-reject>Reject Non-Essential</button>
+				<button type="button" class="btn btn--primary btn--sm" data-consent-accept>Accept All</button>
+				<button type="button" class="btn btn--primary btn--sm" data-consent-save hidden>Save Preferences</button>
+			</div>
+		</aside>
+
+		<div
+			class="site-scroll-dock"
+			data-scroll-dock
+			data-scroll-enabled={theme.scrollToTopEnabled ? "true" : "false"}
+			data-scroll-mode={theme.scrollButtonMode}
+			hidden={!theme.scrollToTopEnabled}
+		>
+			<button
+				type="button"
+				class="site-scroll-top"
+				data-scroll-top
+				aria-label="Scroll to top"
+				title="Scroll to top"
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+					<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m6 14 6-6 6 6" />
+				</svg>
+			</button>
+			<button
+				type="button"
+				class="site-scroll-top site-scroll-bottom"
+				data-scroll-bottom
+				aria-label="Scroll to bottom"
+				title="Scroll to bottom"
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+					<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m6 10 6 6 6-6" />
+				</svg>
+			</button>
+		</div>
+
+		<script>
+			// One accessible toggle; first visit follows the operating-system preference.
+			const themeButton = document.querySelector<HTMLButtonElement>("[data-theme-toggle]");
+			const root = document.documentElement;
+			const sunIcon = themeButton?.querySelector<SVGElement>("[data-theme-sun]");
+			const moonIcon = themeButton?.querySelector<SVGElement>("[data-theme-moon]");
+			function updateThemeControl() {
+				const isDark = root.classList.contains("dark") || (!root.classList.contains("light") && window.matchMedia("(prefers-color-scheme: dark)").matches);
+				const label = isDark ? "Switch to light mode" : "Switch to dark mode";
+				themeButton?.setAttribute("aria-label", label);
+				themeButton?.setAttribute("title", label);
+				themeButton?.setAttribute("aria-pressed", String(isDark));
+				if (sunIcon) sunIcon.style.display = isDark ? "inline" : "none";
+				if (moonIcon) moonIcon.style.display = isDark ? "none" : "inline";
+			}
+			updateThemeControl();
+			window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", updateThemeControl);
+			themeButton?.addEventListener("click", () => {
+				const isDark = root.classList.contains("dark") || (!root.classList.contains("light") && window.matchMedia("(prefers-color-scheme: dark)").matches);
+				const nextTheme = isDark ? "light" : "dark";
+				root.classList.remove("light", "dark");
+				root.classList.add(nextTheme);
+				const secure = location.protocol === "https:" ? "; Secure" : "";
+				document.cookie = `theme=${nextTheme}; path=/; max-age=31536000; SameSite=Lax${secure}`;
+				updateThemeControl();
+			});
+		</script>
+		<script is:inline>
+			(async function () {
+				try {
+					var response = await fetch("/_emdash/api/plugins/mrkrn-studio/publicSettings", { headers: { Accept: "application/json" } });
+					if (!response.ok) return;
+					var payload = await response.json();
+					var settings = payload && payload.success && payload.data ? payload.data : null;
+					if (!settings) return;
+					var root = document.documentElement;
+					var colorKeys = [
+						"lightSurface", "lightText", "lightMutedText", "lightBorder",
+						"darkSurface", "darkText", "darkMutedText", "darkBorder",
+						"headingColor", "brandAccentColor", "brandHoverColor",
+						"footerTextColor", "footerAccentColor", "footerBgColor",
+						"navTextColor", "navBgColor", "navActiveTextColor",
+						"globalButtonBgColor", "globalButtonTextColor",
+						"scrollButtonBgColor", "scrollButtonTextColor",
+						"scrollbarColor", "readingProgressColor",
+						"newsletterBgColor", "newsletterTextColor", "newsletterEyebrowColor",
+						"newsletterBorderColor", "newsletterButtonBgColor", "newsletterButtonTextColor",
+						"authorAvatarBgColor", "authorAvatarTextColor",
+						"authorNameBgColor", "authorNameColor",
+						"authorBox3BgColor", "authorBox3Color",
+					];
+					var varOverrides = {
+						brandAccentColor: "--mrkrn-brand-accent",
+						brandHoverColor: "--mrkrn-hover-accent",
+						lightMutedText: "--mrkrn-light-muted",
+						darkMutedText: "--mrkrn-dark-muted",
+						headingColor: "--mrkrn-heading-color",
+						globalButtonBgColor: "--mrkrn-button-bg",
+						globalButtonTextColor: "--mrkrn-button-text",
+						scrollButtonBgColor: "--mrkrn-scroll-btn-bg",
+						scrollButtonTextColor: "--mrkrn-scroll-btn-text",
+						scrollbarColor: "--mrkrn-scrollbar-color",
+						readingProgressColor: "--mrkrn-progress-color",
+						newsletterButtonBgColor: "--mrkrn-newsletter-btn-bg",
+						newsletterButtonTextColor: "--mrkrn-newsletter-btn-text",
+					};
+					colorKeys.forEach(function (key) {
+						var varName = varOverrides[key] || ("--mrkrn-" + key.replace(/[A-Z]/g, function (letter) { return "-" + letter.toLowerCase(); }));
+						if (typeof settings[key] === "string" && /^#[0-9a-fA-F]{6}$/.test(settings[key])) {
+							root.style.setProperty(varName, settings[key]);
+						} else if (settings[key] === "" && (key === "headingColor" || key.indexOf("footer") === 0 || key.indexOf("nav") === 0 || key.indexOf("globalButton") === 0 || key.indexOf("scroll") === 0 || key.indexOf("readingProgress") === 0 || key.indexOf("newsletter") === 0 || key.indexOf("author") === 0)) {
+							root.style.removeProperty(varName);
+						}
+					});
+					var themeColorMeta = document.querySelector('meta[name="theme-color"]');
+					if (themeColorMeta) {
+						var tabHex = (typeof settings.browserTabColor === "string" && /^#[0-9a-fA-F]{6}$/.test(settings.browserTabColor))
+							? settings.browserTabColor
+							: (typeof settings.brandAccentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(settings.brandAccentColor) ? settings.brandAccentColor : "");
+						if (tabHex) {
+							var tabOp = Number.isInteger(settings.browserTabOpacity) && settings.browserTabOpacity >= 10 && settings.browserTabOpacity <= 100
+								? settings.browserTabOpacity
+								: 100;
+							if (tabOp < 100) {
+								var r = parseInt(tabHex.slice(1, 3), 16);
+								var g = parseInt(tabHex.slice(3, 5), 16);
+								var b = parseInt(tabHex.slice(5, 7), 16);
+								themeColorMeta.setAttribute("content", "rgba(" + r + ", " + g + ", " + b + ", " + Number((tabOp / 100).toFixed(2)) + ")");
+							} else {
+								themeColorMeta.setAttribute("content", tabHex);
+							}
+						}
+					}
+					if (typeof settings.siteFontPreset === "string") {
+						root.setAttribute("data-font-preset", settings.siteFontPreset);
+					}
+					if (typeof settings.navItemShape === "string") {
+						root.setAttribute("data-nav-shape", settings.navItemShape);
+					}
+					if (typeof settings.navFillStyle === "string") {
+						root.setAttribute("data-nav-fill", settings.navFillStyle);
+					}
+					if (typeof settings.authorAvatarShape === "string") {
+						root.setAttribute("data-author-shape", settings.authorAvatarShape);
+					}
+					if (typeof settings.authorNameShape === "string") {
+						root.setAttribute("data-author-name-shape", settings.authorNameShape);
+					}
+					if (typeof settings.authorBox3Shape === "string") {
+						root.setAttribute("data-author-box3-shape", settings.authorBox3Shape);
+					}
+					if (Number.isInteger(settings.authorAvatarScale) && settings.authorAvatarScale >= 70 && settings.authorAvatarScale <= 160) {
+						root.style.setProperty("--mrkrn-author-avatar-scale", String(Number((settings.authorAvatarScale / 100).toFixed(2))));
+					}
+					if (Number.isInteger(settings.authorAvatarOpacity) && settings.authorAvatarOpacity >= 10 && settings.authorAvatarOpacity <= 100) {
+						root.style.setProperty("--mrkrn-author-avatar-opacity", String(Number((settings.authorAvatarOpacity / 100).toFixed(2))));
+					}
+					if (Number.isInteger(settings.authorNameFontSize) && settings.authorNameFontSize >= 11 && settings.authorNameFontSize <= 28) {
+						root.style.setProperty("--mrkrn-author-name-size", settings.authorNameFontSize + "px");
+					} else if (settings.authorNameFontSize === 0) {
+						root.style.removeProperty("--mrkrn-author-name-size");
+					}
+					if (Number.isInteger(settings.authorNameOpacity) && settings.authorNameOpacity >= 10 && settings.authorNameOpacity <= 100) {
+						root.style.setProperty("--mrkrn-author-name-opacity", String(Number((settings.authorNameOpacity / 100).toFixed(2))));
+					}
+					if (Number.isInteger(settings.authorBox3FontSize) && settings.authorBox3FontSize >= 10 && settings.authorBox3FontSize <= 24) {
+						root.style.setProperty("--mrkrn-author-box3-size", settings.authorBox3FontSize + "px");
+					} else if (settings.authorBox3FontSize === 0) {
+						root.style.removeProperty("--mrkrn-author-box3-size");
+					}
+					if (Number.isInteger(settings.authorBox3Opacity) && settings.authorBox3Opacity >= 10 && settings.authorBox3Opacity <= 100) {
+						root.style.setProperty("--mrkrn-author-box3-opacity", String(Number((settings.authorBox3Opacity / 100).toFixed(2))));
+					}
+					if (Number.isInteger(settings.footerLogoMaxWidth) && settings.footerLogoMaxWidth >= 60 && settings.footerLogoMaxWidth <= 240) {
+						root.style.setProperty("--mrkrn-footer-logo-max-width", settings.footerLogoMaxWidth + "px");
+					}
+					if (Number.isInteger(settings.navTintOpacity) && settings.navTintOpacity >= 5 && settings.navTintOpacity <= 100) {
+						root.style.setProperty("--mrkrn-nav-tint", settings.navTintOpacity + "%");
+					}
+					if (typeof settings.globalButtonFillStyle === "string") {
+						root.setAttribute("data-button-fill", settings.globalButtonFillStyle);
+					}
+					if (typeof settings.globalButtonShape === "string") {
+						root.setAttribute("data-button-shape", settings.globalButtonShape);
+					}
+					if (Number.isInteger(settings.globalButtonOpacity) && settings.globalButtonOpacity >= 10 && settings.globalButtonOpacity <= 100) {
+						root.style.setProperty("--mrkrn-button-opacity", settings.globalButtonOpacity + "%");
+					}
+					if (typeof settings.scrollBehavior === "string") {
+						root.setAttribute("data-scroll-behavior", settings.scrollBehavior);
+					}
+					if (typeof settings.scrollbarWidthStyle === "string") {
+						root.setAttribute("data-scrollbar-style", settings.scrollbarWidthStyle);
+					}
+					if (Number.isInteger(settings.scrollbarOpacity) && settings.scrollbarOpacity >= 10 && settings.scrollbarOpacity <= 100) {
+						root.style.setProperty("--mrkrn-scrollbar-opacity", settings.scrollbarOpacity + "%");
+					}
+					if (Number.isInteger(settings.readingProgressOpacity) && settings.readingProgressOpacity >= 10 && settings.readingProgressOpacity <= 100) {
+						root.style.setProperty("--mrkrn-progress-opacity", settings.readingProgressOpacity + "%");
+					}
+					if (Number.isInteger(settings.readingProgressHeight) && settings.readingProgressHeight >= 2 && settings.readingProgressHeight <= 8) {
+						root.style.setProperty("--mrkrn-progress-height", settings.readingProgressHeight + "px");
+					}
+					if (typeof settings.scrollButtonPosition === "string") {
+						root.setAttribute("data-scroll-btn-pos", settings.scrollButtonPosition);
+					}
+					if (typeof settings.scrollButtonShape === "string") {
+						root.setAttribute("data-scroll-btn-shape", settings.scrollButtonShape);
+					}
+					if (typeof settings.scrollButtonSize === "string") {
+						root.setAttribute("data-scroll-btn-size", settings.scrollButtonSize);
+					}
+					if (Number.isInteger(settings.scrollButtonOpacity) && settings.scrollButtonOpacity >= 10 && settings.scrollButtonOpacity <= 100) {
+						root.style.setProperty("--mrkrn-scroll-btn-opacity", settings.scrollButtonOpacity + "%");
+					}
+					if (typeof settings.scrollButtonMode === "string") {
+						root.setAttribute("data-scroll-btn-mode", settings.scrollButtonMode);
+					}
+					var scrollDock = document.querySelector("[data-scroll-dock]");
+					if (scrollDock) {
+						if (typeof settings.scrollButtonMode === "string") scrollDock.setAttribute("data-scroll-mode", settings.scrollButtonMode);
+						if (typeof settings.scrollToTopEnabled === "boolean") {
+							scrollDock.setAttribute("data-scroll-enabled", settings.scrollToTopEnabled ? "true" : "false");
+							scrollDock.hidden = !settings.scrollToTopEnabled;
+							if (!settings.scrollToTopEnabled) {
+								scrollDock.querySelectorAll(".site-scroll-top").forEach(function (el) { el.classList.remove("is-visible"); });
+							}
+						}
+						window.dispatchEvent(new Event("mrkrn:scroll-sync"));
+					}
+					if (Number.isInteger(settings.newsletterInputWidth) && settings.newsletterInputWidth >= 50 && settings.newsletterInputWidth <= 100) {
+						root.style.setProperty("--mrkrn-newsletter-input-width", settings.newsletterInputWidth + "%");
+					}
+					if (Number.isInteger(settings.newsletterInputOpacity) && settings.newsletterInputOpacity >= 5 && settings.newsletterInputOpacity <= 90) {
+						root.style.setProperty("--mrkrn-newsletter-input-opacity", settings.newsletterInputOpacity + "%");
+					}
+					if (Number.isInteger(settings.newsletterButtonOpacity) && settings.newsletterButtonOpacity >= 5 && settings.newsletterButtonOpacity <= 90) {
+						root.style.setProperty("--mrkrn-newsletter-btn-opacity", settings.newsletterButtonOpacity + "%");
+					}
+					if (typeof settings.customFontFamily === "string" && settings.customFontFamily.trim()) {
+						root.style.setProperty("--mrkrn-custom-font", settings.customFontFamily.trim());
+					} else {
+						root.style.removeProperty("--mrkrn-custom-font");
+					}
+					var fontMap = [
+						["headerFontFamily", "--mrkrn-font-header"],
+						["headingFontFamily", "--mrkrn-font-heading"],
+						["bodyFontFamily", "--mrkrn-font-body"],
+						["bodyFontFamily", "--mrkrn-font-reading"],
+						["footerFontFamily", "--mrkrn-font-footer"],
+						["authorBox3FontFamily", "--mrkrn-author-box3-font"],
+					];
+					fontMap.forEach(function (entry) {
+						var val = typeof settings[entry[0]] === "string" ? settings[entry[0]].trim() : "";
+						if (val) root.style.setProperty(entry[1], val);
+						else root.style.removeProperty(entry[1]);
+					});
+					var explicitAvatarFont = typeof settings.authorAvatarFontFamily === "string" ? settings.authorAvatarFontFamily.trim() : "";
+					var explicitLogoBadgeFont = typeof settings.logoBadgeFontFamily === "string" ? settings.logoBadgeFontFamily.trim() : "";
+					var explicitAuthorFont = typeof settings.authorNameFontFamily === "string" ? settings.authorNameFontFamily.trim() : "";
+					var explicitLogoFont = typeof settings.logoWordmarkFontFamily === "string" ? settings.logoWordmarkFontFamily.trim() : "";
+					var explicitCustomFont = typeof settings.customFontFamily === "string" ? settings.customFontFamily.trim() : "";
+					var fallbackLogoPreset =
+						settings.siteFontPreset === "modern-sans"
+							? "var(--font-body), system-ui, sans-serif"
+							: settings.siteFontPreset === "mono-tech"
+								? 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace'
+								: settings.siteFontPreset === "humanist"
+									? 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+									: "var(--font-reading), Georgia, serif";
+					root.style.setProperty("--mrkrn-author-avatar-font", explicitAvatarFont || explicitLogoBadgeFont || explicitCustomFont || fallbackLogoPreset);
+					root.style.setProperty("--mrkrn-author-name-font", explicitAuthorFont || explicitLogoFont || explicitCustomFont || fallbackLogoPreset);
+					var footerEl = document.querySelector("footer.site-footer");
+					if (footerEl) {
+						if (typeof settings.footerAlign === "string") footerEl.setAttribute("data-footer-align", settings.footerAlign);
+						if (typeof settings.footerLayout === "string") footerEl.setAttribute("data-footer-layout", settings.footerLayout);
+						if (typeof settings.footerPagesStyle === "string") footerEl.setAttribute("data-footer-pages-style", settings.footerPagesStyle);
+						if (typeof settings.footerPagesPosition === "string") footerEl.setAttribute("data-footer-pages-align", settings.footerPagesPosition);
+						if (typeof settings.footerOrder === "string") footerEl.setAttribute("data-footer-order", settings.footerOrder);
+						var footerLogoEl = footerEl.querySelector("[data-footer-section='logo']");
+						if (footerLogoEl && typeof settings.footerLogoVisible === "boolean") footerLogoEl.hidden = !settings.footerLogoVisible;
+						var footerPagesNav = footerEl.querySelector(".site-footer__pages");
+						if (footerPagesNav && typeof settings.footerPagesVisible === "boolean") {
+							footerPagesNav.hidden = !(settings.footerPagesVisible && settings.pagesPlacement !== "header-only");
+						}
+						var footerSocialNav = footerEl.querySelector(".site-footer__social");
+						if (footerSocialNav && typeof settings.footerSocialVisible === "boolean") footerSocialNav.hidden = !settings.footerSocialVisible;
+						var footerRssLink = footerEl.querySelector("[data-footer-rss]");
+						if (footerRssLink && typeof settings.footerRssVisible === "boolean") footerRssLink.hidden = !settings.footerRssVisible;
+					}
+					if (Number.isInteger(settings.logoMaxWidth) && settings.logoMaxWidth >= 80 && settings.logoMaxWidth <= 280) {
+						root.style.setProperty("--mrkrn-logo-max-width", settings.logoMaxWidth + "px");
+					}
+					if (Number.isInteger(settings.brandLogoOpacity) && settings.brandLogoOpacity >= 10 && settings.brandLogoOpacity <= 100) {
+						root.style.setProperty("--mrkrn-brand-logo-opacity", String(Number((settings.brandLogoOpacity / 100).toFixed(2))));
+					}
+					if (settings.headerTaglineVisible === false) {
+						var tagline = document.querySelector("[data-site-tagline]");
+						if (tagline) tagline.hidden = true;
+					}
+					root.classList.toggle("theme-flat", settings.liquidGlassEnabled === false);
+					root.classList.toggle("theme-no-hover-accent", settings.hoverAccentHighlight === false);
+					var progressBar = document.querySelector("[data-reading-progress]");
+					if (progressBar && typeof settings.readingProgressBarVisible === "boolean") progressBar.hidden = !settings.readingProgressBarVisible;
+					var searchBox = document.querySelector(".site-search");
+					if (searchBox && typeof settings.headerSearchVisible === "boolean") searchBox.hidden = !settings.headerSearchVisible;
+					var searchLink = document.querySelector(".site-search-link");
+					if (searchLink && typeof settings.headerSearchVisible === "boolean") searchLink.hidden = !settings.headerSearchVisible;
+					var themeControl = document.querySelector("[data-theme-toggle]");
+					if (themeControl && typeof settings.headerThemeToggleVisible === "boolean") themeControl.hidden = !settings.headerThemeToggleVisible;
+					var fontControls = document.querySelector(".reader-font-controls");
+					if (fontControls && typeof settings.headerFontControlsVisible === "boolean") fontControls.hidden = !settings.headerFontControlsVisible;
+					var newsletterNode = document.querySelector("[data-newsletter]");
+					if (newsletterNode) {
+						if (typeof settings.newsletterInputSize === "string") newsletterNode.setAttribute("data-input-size", settings.newsletterInputSize);
+						if (typeof settings.newsletterInputFillStyle === "string") newsletterNode.setAttribute("data-input-fill", settings.newsletterInputFillStyle);
+						if (typeof settings.newsletterInputShape === "string") newsletterNode.setAttribute("data-input-shape", settings.newsletterInputShape);
+						if (typeof settings.newsletterButtonSize === "string") newsletterNode.setAttribute("data-btn-size", settings.newsletterButtonSize);
+						if (typeof settings.newsletterButtonWidth === "string") newsletterNode.setAttribute("data-btn-width", settings.newsletterButtonWidth);
+						if (typeof settings.newsletterButtonFillStyle === "string") newsletterNode.setAttribute("data-btn-fill", settings.newsletterButtonFillStyle);
+						if (typeof settings.newsletterButtonShape === "string") newsletterNode.setAttribute("data-btn-shape", settings.newsletterButtonShape);
+					}
+					if (settings.newsletterAvailable === true) {
+						var newsletter = document.querySelector("[data-newsletter]");
+						if (newsletter && newsletter.getAttribute("data-homepage-disabled") !== "true") {
+							newsletter.hidden = false;
+							var eyebrow = newsletter.querySelector("[data-newsletter-eyebrow]");
+							var title = newsletter.querySelector("[data-newsletter-title]");
+							var description = newsletter.querySelector("[data-newsletter-description]");
+							var emailInput = newsletter.querySelector("[data-newsletter-email]");
+							var consentText = newsletter.querySelector("[data-newsletter-consent-text]");
+							var privacyNote = newsletter.querySelector("[data-newsletter-privacy]");
+							var submitBtn = newsletter.querySelector("[data-newsletter-submit]");
+							if (eyebrow && typeof settings.newsletterEyebrow === "string") eyebrow.textContent = settings.newsletterEyebrow;
+							if (title && typeof settings.newsletterTitle === "string") title.textContent = settings.newsletterTitle;
+							if (description && typeof settings.newsletterDescription === "string") description.textContent = settings.newsletterDescription;
+							if (emailInput && typeof settings.newsletterPlaceholder === "string") emailInput.placeholder = settings.newsletterPlaceholder;
+							if (consentText && typeof settings.newsletterConsentLabel === "string") consentText.textContent = settings.newsletterConsentLabel;
+							if (privacyNote && typeof settings.newsletterPrivacyNote === "string") privacyNote.textContent = settings.newsletterPrivacyNote;
+							if (submitBtn && typeof settings.newsletterButtonLabel === "string") submitBtn.textContent = settings.newsletterButtonLabel;
+						}
+						document.querySelectorAll("[data-newsletter-follow]").forEach(function (link) { link.hidden = false; });
+					}
+				var newsletterForm = document.querySelector("[data-newsletter-form]");
+				if (newsletterForm && settings.newsletterAvailable === true) {
+					newsletterForm.addEventListener("submit", async function (event) {
+						event.preventDefault();
+						var form = event.currentTarget;
+						var status = form.querySelector("[data-newsletter-status]");
+						var button = form.querySelector("button[type=submit]");
+						if (button) button.disabled = true;
+						if (status) status.textContent = "Submitting…";
+						try {
+							var formData = new FormData(form);
+							var response = await fetch("/_emdash/api/plugins/mrkrn-studio/subscribe", {
+								method: "POST",
+								headers: { "Content-Type": "application/json", Accept: "application/json" },
+								body: JSON.stringify({ email: formData.get("email"), consent: formData.get("consent") === "yes", website: formData.get("website") || "" })
+							});
+							var payload = await response.json();
+							var result = payload && payload.success ? payload.data : null;
+							if (result && result.ok) {
+								if (status) status.textContent = "If this address can be subscribed, a confirmation email will arrive shortly.";
+								form.reset();
+							} else if (status) {
+								if (result && result.code === "EMAIL_DELIVERY_FAILED") status.textContent = "Email delivery is temporarily unavailable. Please try again later.";
+								else if (result && result.code === "RATE_LIMITED") status.textContent = "Too many signup attempts. Please wait 15 minutes before trying again.";
+								else if (result && result.code === "RATE_LIMIT_UNAVAILABLE") status.textContent = "The signup service is temporarily unavailable. Please try again later.";
+								else status.textContent = "Please check your email address and consent, then try again.";
+							}
+						} catch {
+							if (status) status.textContent = "The subscription service could not be reached. Please try again later.";
+						} finally {
+							if (button) button.disabled = false;
+						}
+					});
+				}
+				var isAdminOrPreview = location.pathname.startsWith("/_emdash/") || location.pathname.startsWith("/preview");
+				var gaEnabled = settings.googleAnalyticsEnabled === true && typeof settings.googleAnalyticsMeasurementId === "string" && /^G-[A-Z0-9]{4,20}$/i.test(settings.googleAnalyticsMeasurementId);
+				var gtmEnabled = settings.gtmEnabled === true && typeof settings.gtmContainerId === "string" && /^GTM-[A-Z0-9]{5,12}$/i.test(settings.gtmContainerId);
+				var consentBannerCfg = settings.consentBanner && typeof settings.consentBanner === "object" ? settings.consentBanner : null;
+				var useConsentModeV2 = settings.consentModeV2Enabled !== false;
+				var ensureGoogleStub = function () {
+					window.dataLayer = window.dataLayer || [];
+					window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+					if (useConsentModeV2 && !window.__mrkrnConsentDefaultSet) {
+						window.__mrkrnConsentDefaultSet = true;
+						window.gtag("consent", "default", {
+							analytics_storage: "denied",
+							ad_storage: "denied",
+							ad_user_data: "denied",
+							ad_personalization: "denied",
+							wait_for_update: 500
+						});
+					}
+				};
+				var scheduleIdle = function (fn) {
+					if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(fn, { timeout: 1800 });
+					else window.setTimeout(fn, 1);
+				};
+				var loadAnalyticsAndGtm = function (analyticsGranted, marketingGranted) {
+					if ((!gaEnabled && !gtmEnabled) || isAdminOrPreview) return;
+					ensureGoogleStub();
+					if (useConsentModeV2) {
+						window.gtag("consent", "update", {
+							analytics_storage: analyticsGranted ? "granted" : "denied",
+							ad_storage: marketingGranted ? "granted" : "denied",
+							ad_user_data: marketingGranted ? "granted" : "denied",
+							ad_personalization: marketingGranted ? "granted" : "denied"
+						});
+					}
+					if (!analyticsGranted) return;
+					scheduleIdle(function () {
+						if (gaEnabled && !document.querySelector("[data-mrkrn-google-analytics]")) {
+							window.gtag("js", new Date());
+							window.gtag("config", settings.googleAnalyticsMeasurementId);
+							var analyticsScript = document.createElement("script");
+							analyticsScript.async = true;
+							analyticsScript.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(settings.googleAnalyticsMeasurementId);
+							analyticsScript.setAttribute("data-mrkrn-google-analytics", "");
+							document.head.appendChild(analyticsScript);
+						}
+						if (gtmEnabled && !document.querySelector("[data-mrkrn-gtm]")) {
+							window.dataLayer.push({ "gtm.start": new Date().getTime(), event: "gtm.js" });
+							var gtmScript = document.createElement("script");
+							gtmScript.async = true;
+							gtmScript.src = "https://www.googletagmanager.com/gtm.js?id=" + encodeURIComponent(settings.gtmContainerId);
+							gtmScript.setAttribute("data-mrkrn-gtm", "");
+							document.head.appendChild(gtmScript);
+						}
+					});
+				};
+				if ((gaEnabled || gtmEnabled) && !isAdminOrPreview) ensureGoogleStub();
+				if (typeof window.__tcfapi === "function") {
+					window.__tcfapi("addEventListener", 2, function (tcData, success) {
+						if (!success || !tcData || (tcData.eventStatus !== "tcloaded" && tcData.eventStatus !== "useractioncomplete")) return;
+						var purposeConsent = tcData.purpose && tcData.purpose.consents;
+						var vendorConsent = tcData.vendor && tcData.vendor.consents;
+						var consentGranted = purposeConsent && purposeConsent[1] === true && vendorConsent && vendorConsent[755] === true;
+						if (consentGranted) loadAnalyticsAndGtm(true, true);
+						if (consentGranted && typeof tcData.listenerId === "number") window.__tcfapi("removeEventListener", 2, function () {}, tcData.listenerId);
+					});
+				} else if (!isAdminOrPreview) {
+					var consentKey = "mrkrn_consent_v1";
+					var bannerEl = document.querySelector("[data-mrkrn-consent-banner]");
+					var footerCookieBtn = document.querySelector("[data-mrkrn-cookie-settings]");
+					var savedChoice = null;
+					try {
+						var rawChoice = localStorage.getItem(consentKey);
+						if (rawChoice) savedChoice = JSON.parse(rawChoice);
+					} catch { /* storage blocked */ }
+					if (savedChoice && typeof savedChoice === "object") {
+						loadAnalyticsAndGtm(savedChoice.analytics === true, savedChoice.marketing === true);
+					}
+					if (consentBannerCfg && consentBannerCfg.enabled === true && bannerEl) {
+						var titleEl = bannerEl.querySelector("[data-consent-title]");
+						var bodySpan = bannerEl.querySelector("[data-consent-body] span");
+						var privacyLink = bannerEl.querySelector("[data-consent-privacy-link]");
+						var prefsEl = bannerEl.querySelector("[data-consent-prefs]");
+						var analyticsBox = bannerEl.querySelector("[data-consent-toggle-analytics]");
+						var marketingBox = bannerEl.querySelector("[data-consent-toggle-marketing]");
+						var customizeBtn = bannerEl.querySelector("[data-consent-customize]");
+						var rejectBtn = bannerEl.querySelector("[data-consent-reject]");
+						var acceptBtn = bannerEl.querySelector("[data-consent-accept]");
+						var saveBtn = bannerEl.querySelector("[data-consent-save]");
+						if (titleEl && typeof consentBannerCfg.title === "string") titleEl.textContent = consentBannerCfg.title;
+						if (bodySpan && typeof consentBannerCfg.body === "string") bodySpan.textContent = consentBannerCfg.body;
+						if (acceptBtn && typeof consentBannerCfg.acceptLabel === "string") acceptBtn.textContent = consentBannerCfg.acceptLabel;
+						if (rejectBtn && typeof consentBannerCfg.rejectLabel === "string") rejectBtn.textContent = consentBannerCfg.rejectLabel;
+						if (customizeBtn && typeof consentBannerCfg.customizeLabel === "string") customizeBtn.textContent = consentBannerCfg.customizeLabel;
+						if (privacyLink && typeof consentBannerCfg.privacyPolicyPath === "string") {
+							try {
+								var privUrl = new URL(consentBannerCfg.privacyPolicyPath, location.href);
+								if (privUrl.protocol === "https:" || privUrl.protocol === "http:") privacyLink.setAttribute("href", privUrl.href);
+							} catch { /* keep fallback /privacy */ }
+						}
+						var persistConsent = function (analyticsAllowed, marketingAllowed) {
+							try {
+								localStorage.setItem(consentKey, JSON.stringify({ analytics: analyticsAllowed, marketing: marketingAllowed, updatedAt: new Date().toISOString() }));
+							} catch { /* ignore */ }
+							bannerEl.hidden = true;
+							loadAnalyticsAndGtm(analyticsAllowed, marketingAllowed);
+						};
+						if (!savedChoice) bannerEl.hidden = false;
+						if (footerCookieBtn) {
+							footerCookieBtn.hidden = false;
+							footerCookieBtn.addEventListener("click", function () {
+								if (analyticsBox) analyticsBox.checked = Boolean(savedChoice && savedChoice.analytics === true);
+								if (marketingBox) marketingBox.checked = Boolean(savedChoice && savedChoice.marketing === true);
+								if (prefsEl) prefsEl.hidden = false;
+								if (saveBtn) saveBtn.hidden = false;
+								if (customizeBtn) customizeBtn.hidden = true;
+								bannerEl.hidden = false;
+							});
+						}
+						if (customizeBtn) customizeBtn.addEventListener("click", function () {
+							if (prefsEl) prefsEl.hidden = false;
+							if (saveBtn) saveBtn.hidden = false;
+							customizeBtn.hidden = true;
+						});
+						if (acceptBtn) acceptBtn.addEventListener("click", function () { persistConsent(true, true); });
+						if (rejectBtn) rejectBtn.addEventListener("click", function () { persistConsent(false, false); });
+						if (saveBtn) saveBtn.addEventListener("click", function () {
+							persistConsent(Boolean(analyticsBox && analyticsBox.checked), Boolean(marketingBox && marketingBox.checked));
+						});
+					}
+				}
+				// AdSense is fail-closed: do not load on admin/preview routes or without TCF consent.
+				var adsResponse = await fetch("/_emdash/api/plugins/mrkrn-studio/adsPublicSettings", { headers: { Accept: "application/json" } });
+					var adsPayload = adsResponse.ok ? await adsResponse.json() : null;
+					var adsSettings = adsPayload && adsPayload.success && adsPayload.data ? adsPayload.data : null;
+				if (adsSettings && adsSettings.enabled === true && typeof adsSettings.publisherId === "string" && /^ca-pub-[0-9]{16}$/.test(adsSettings.publisherId) && !location.pathname.startsWith("/_emdash/") && !location.pathname.startsWith("/preview")) {
+					var loadAds = function () {
+						if (document.querySelector("[data-mrkrn-adsense]")) return;
+						var adsScript = document.createElement("script");
+						adsScript.async = true;
+						adsScript.crossOrigin = "anonymous";
+						adsScript.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=" + encodeURIComponent(adsSettings.publisherId);
+						adsScript.setAttribute("data-mrkrn-adsense", "");
+						adsScript.addEventListener("load", function () { adsScript.dataset.loaded = "true"; }, { once: true });
+						adsScript.addEventListener("error", function () { adsScript.dataset.failed = "true"; }, { once: true });
+						document.head.appendChild(adsScript);
+					};
+					if (typeof window.__tcfapi === "function") {
+						window.__tcfapi("addEventListener", 2, function (tcData, success) {
+							if (!success || !tcData || (tcData.eventStatus !== "tcloaded" && tcData.eventStatus !== "useractioncomplete")) return;
+							var purposeConsent = tcData.purpose && tcData.purpose.consents;
+						var vendorConsent = tcData.vendor && tcData.vendor.consents;
+						if (purposeConsent && purposeConsent[1] === true && vendorConsent && vendorConsent[755] === true) loadAds();
+						if (purposeConsent && purposeConsent[1] === true && vendorConsent && vendorConsent[755] === true && typeof tcData.listenerId === "number") window.__tcfapi("removeEventListener", 2, function () {}, tcData.listenerId);
+						});
+					}
+				}
+				if (typeof settings.downloadUrl === "string" && settings.downloadUrl) {
+						var target = new URL(settings.downloadUrl, location.href);
+						if ((target.protocol === "https:" || target.origin === location.origin) && !target.username && !target.password) {
+							var actions = document.querySelector(".site-header__actions");
+							var theme = actions && actions.querySelector("[data-theme-toggle]");
+							if (actions && theme && !actions.querySelector("[data-site-download]")) {
+								var link = document.createElement("a");
+								link.href = target.href;
+							link.className = "btn btn--ghost btn--sm site-download";
+							link.textContent = typeof settings.downloadLabel === "string" ? settings.downloadLabel : "Download";
+							link.setAttribute("data-site-download", "");
+							if (target.origin !== location.origin) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
+							theme.insertAdjacentElement("afterend", link);
+							}
+						}
+					}
+				} catch (error) {
+					// Optional appearance settings must never block core reading.
+				}
+			})();
+		</script>
+		<script is:inline>
+			(function () {
+				var bar = document.querySelector("[data-reading-progress]");
+				if (!bar) return;
+				var articleBody = document.querySelector("[data-post-content]");
+				var update = function () {
+					var root = document.documentElement;
+					var scrollY = window.scrollY || root.scrollTop;
+					var start = 0;
+					var range = root.scrollHeight - root.clientHeight;
+					if (articleBody) {
+						var rect = articleBody.getBoundingClientRect();
+						start = rect.top + scrollY;
+						range = Math.max(1, articleBody.offsetHeight - root.clientHeight);
+					}
+					var value = range > 0 ? ((scrollY - start) / range) * 100 : 0;
+					bar.style.transform = "scaleX(" + Math.min(100, Math.max(0, value)) / 100 + ")";
+				};
+				update();
+				window.addEventListener("scroll", update, { passive: true });
+				window.addEventListener("resize", update);
+			})();
+			(function () {
+				var dock = document.querySelector("[data-scroll-dock]");
+				if (!dock) return;
+				var upBtn = dock.querySelector("[data-scroll-top]");
+				var downBtn = dock.querySelector("[data-scroll-bottom]");
+				var getMotion = function () {
+					var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+					return document.documentElement.getAttribute("data-scroll-behavior") === "auto" || reduced ? "auto" : "smooth";
+				};
+				var toggleVisible = function () {
+					if (dock.getAttribute("data-scroll-enabled") === "false" || dock.hidden) {
+						if (upBtn) { upBtn.hidden = true; upBtn.classList.remove("is-visible"); }
+						if (downBtn) { downBtn.hidden = true; downBtn.classList.remove("is-visible"); }
+						return;
+					}
+					var root = document.documentElement;
+					var y = window.scrollY || root.scrollTop || 0;
+					var vh = window.innerHeight || root.clientHeight || 0;
+					var sh = root.scrollHeight || 0;
+					var scrollable = sh > vh + 120;
+					var mode = dock.getAttribute("data-scroll-mode") || "up-down";
+					var showUp = false;
+					var showDown = false;
+					if (scrollable) {
+						if (mode === "top-only") {
+							showUp = y > 180;
+						} else if (mode === "down-only") {
+							showDown = (y + vh) < (sh - 120);
+						} else if (mode === "smart") {
+							showUp = y > 200;
+							showDown = y <= 200 && (y + vh) < (sh - 120);
+						} else {
+							showUp = y > 140;
+							showDown = (y + vh) < (sh - 120);
+						}
+					}
+					if (upBtn) {
+						upBtn.hidden = !showUp;
+						upBtn.classList.toggle("is-visible", showUp);
+					}
+					if (downBtn) {
+						downBtn.hidden = !showDown;
+						downBtn.classList.toggle("is-visible", showDown);
+					}
+				};
+				if (upBtn) {
+					upBtn.addEventListener("click", function () {
+						window.scrollTo({ top: 0, behavior: getMotion() });
+					});
+				}
+				if (downBtn) {
+					downBtn.addEventListener("click", function () {
+						var maxY = Math.max(0, (document.documentElement.scrollHeight || document.body.scrollHeight || 0) - (window.innerHeight || 0));
+						window.scrollTo({ top: maxY, behavior: getMotion() });
+					});
+				}
+				toggleVisible();
+				window.addEventListener("scroll", toggleVisible, { passive: true });
+				window.addEventListener("resize", toggleVisible);
+				window.addEventListener("mrkrn:scroll-sync", toggleVisible);
+			})();
+		</script>
+
+		<style is:global>
+			/*
+			 * Establish layer order: "base" has lower priority than unlayered
+			 * styles, so theme.css overrides always win regardless of source
+			 * order in the bundled CSS.
+			 */
+			@layer base;
+
+			@layer base {
+				*:where(:not([class*="emdash"]):not([class*="ec-"])),
+				*:where(:not([class*="emdash"]):not([class*="ec-"]))::before,
+				*:where(:not([class*="emdash"]):not([class*="ec-"]))::after {
+					box-sizing: border-box;
+				}
+
+				body,
+				h1,
+				h2,
+				h3,
+				h4,
+				h5,
+				h6,
+				p,
+				ul,
+				ol,
+				figure,
+				blockquote,
+				dl,
+				dd {
+					margin: 0;
+				}
+
+				ul,
+				ol {
+					padding: 0;
+				}
+
+				/*
+				 * Design tokens live in src/styles/tokens.css. Colors are
+				 * defined with light-dark(); these rules pin the scheme when
+				 * the footer switcher sets an explicit choice. With no class,
+				 * color-scheme: light dark follows the OS preference. The
+				 * @supports guard keeps the toggle from forcing dark UA form
+				 * controls on browsers stuck on the plain-light fallback.
+				 */
+				@supports (color: light-dark(#000, #fff)) {
+					:root.light {
+						color-scheme: light;
+					}
+
+					:root.dark {
+						color-scheme: dark;
+					}
+				}
+
+				html {
+					scroll-behavior: smooth;
+					-webkit-text-size-adjust: 100%;
+				}
+
+				/*
+				 * Fragment targets clear the sticky header. Not a scroll-padding
+				 * on html: that also applies to the search field inside the
+				 * header, and the page scrolls on every keystroke.
+				 * --header-height is measured by a script, since the header
+				 * grows when the menu wraps.
+				 */
+				:target {
+					scroll-margin-block-start: calc(
+						var(--header-height, var(--nav-height)) + var(--spacing-6)
+					);
+				}
+
+				body {
+					display: flex;
+					flex-direction: column;
+					min-height: 100vh;
+					font-family: var(--font-body);
+					font-size: var(--font-size-base);
+					line-height: var(--leading-normal);
+					color: var(--color-text);
+					background: var(--color-bg);
+					-webkit-font-smoothing: antialiased;
+					-moz-osx-font-smoothing: grayscale;
+				}
+
+				main {
+					flex: 1;
+				}
+
+				main:focus {
+					outline: none;
+				}
+
+				a:where(:not([class*="emdash"]):not([class*="ec-"])) {
+					color: var(--color-brand);
+					text-decoration-line: underline;
+					text-decoration-thickness: 1px;
+					text-decoration-color: var(--color-border-strong);
+					text-underline-offset: 0.2em;
+					transition:
+						color var(--transition-fast),
+						text-decoration-color var(--transition-fast);
+				}
+
+				a:where(:not([class*="emdash"]):not([class*="ec-"])):hover {
+					text-decoration-color: currentColor;
+				}
+
+				:where(:not([class*="emdash"]):not([class*="ec-"])):focus-visible {
+					outline: 2px solid var(--color-brand);
+					outline-offset: 2px;
+				}
+
+				img {
+					max-width: 100%;
+					height: auto;
+					display: block;
+				}
+
+				h1,
+				h2,
+				h3,
+				h4,
+				h5,
+				h6 {
+					font-family: var(--font-heading);
+					line-height: var(--leading-tight);
+					font-weight: var(--font-weight-heading);
+					letter-spacing: var(--tracking-snug);
+					text-wrap: balance;
+					overflow-wrap: break-word;
+				}
+
+				h1 {
+					font-weight: var(--font-weight-display);
+					letter-spacing: var(--tracking-tight);
+				}
+
+				p {
+					text-wrap: pretty;
+				}
+
+				kbd {
+					font-family: var(--font-mono);
+				}
+
+				@media (max-width: 640px) {
+					:target {
+						scroll-margin-block-start: var(--spacing-6);
+					}
+				}
+
+				@media (prefers-reduced-motion: reduce) {
+					html {
+						scroll-behavior: auto;
+					}
+
+					*,
+					*::before,
+					*::after {
+						transition-duration: 0.01ms !important;
+						animation-duration: 0.01ms !important;
+						animation-iteration-count: 1 !important;
+					}
+				}
+
+				/* Shared building blocks used by every page */
+
+				.sr-only {
+					position: absolute;
+					width: 1px;
+					height: 1px;
+					padding: 0;
+					margin: -1px;
+					overflow: hidden;
+					clip-path: inset(50%);
+					white-space: nowrap;
+					border: 0;
+				}
+
+				.skip-link {
+					position: fixed;
+					top: var(--spacing-2);
+					inset-inline-start: var(--spacing-2);
+					z-index: 200;
+					padding: var(--spacing-2) var(--spacing-4);
+					border-radius: var(--radius-full);
+					background: var(--color-brand);
+					color: var(--color-on-brand);
+					font-size: var(--font-size-sm);
+					font-weight: 500;
+					text-decoration: none;
+					translate: 0 calc(-100% - var(--spacing-4));
+					transition: translate var(--transition-fast);
+				}
+
+				.skip-link:focus-visible {
+					translate: 0 0;
+				}
+
+				/* Content frame: aligned with the rails */
+				.frame {
+					width: var(--frame-width);
+					margin-inline: auto;
+					padding-inline: var(--frame-padding);
+				}
+
+				/* A full-bleed horizontal section, ruled off with a hairline */
+				.band {
+					position: relative;
+					border-top: 0;
+				}
+
+				/* Crosshairs where the band's rule meets the rails */
+				.band::before,
+				.band::after { content:none; }
+
+				main > .band:first-child {
+					border-top: 0;
+				}
+
+				main > .band:first-child::before,
+				main > .band:first-child::after {
+					content: none;
+				}
+
+				/* Vertical rhythm for content bands */
+				.section {
+					padding-block: clamp(2.5rem, 1.75rem + 2.5vw, 4rem);
+				}
+
+				/* Page intro: eyebrow, display title, optional lead */
+				.intro {
+					padding-block: clamp(3rem, 2rem + 4vw, 5.5rem)
+						clamp(2.5rem, 1.75rem + 2.5vw, 3.5rem);
+				}
+
+				.intro__title {
+					font-size: var(--font-size-display);
+					line-height: 1.05;
+					max-width: 22ch;
+				}
+
+				.intro__subtitle {
+					font-size: var(--font-size-display);
+					font-weight: var(--font-weight-display);
+					line-height: 1.05;
+					letter-spacing: var(--tracking-tight);
+					color: var(--color-muted);
+					max-width: 22ch;
+					text-wrap: balance;
+					overflow-wrap: break-word;
+				}
+
+				.intro__lead {
+					margin-top: var(--spacing-5);
+					font-size: var(--font-size-lg);
+					line-height: var(--leading-normal);
+					color: var(--color-text-secondary);
+					max-width: 60ch;
+					overflow-wrap: break-word;
+				}
+
+				.eyebrow + .intro__title {
+					margin-top: var(--spacing-4);
+				}
+
+				/* Mono uppercase label */
+				.eyebrow {
+					font-family: var(--font-mono);
+					font-size: var(--font-size-label);
+					font-weight: 500;
+					line-height: var(--leading-snug);
+					letter-spacing: var(--tracking-wider);
+					text-transform: uppercase;
+					color: var(--color-muted);
+				}
+
+				/* Section heading row: title on the start side, link on the end */
+				.section-head {
+					display: flex;
+					align-items: baseline;
+					justify-content: space-between;
+					gap: var(--spacing-4);
+					margin-bottom: var(--spacing-6);
+				}
+
+				.section-head__title {
+					font-size: var(--font-size-xl);
+				}
+
+				.arrow-link {
+					display: inline-flex;
+					align-items: center;
+					gap: var(--spacing-1);
+					font-size: var(--font-size-sm);
+					font-weight: 500;
+					color: var(--color-text-secondary);
+					text-decoration: none;
+					white-space: nowrap;
+					transition: color var(--transition-fast);
+				}
+
+				.arrow-link:hover {
+					color: var(--color-text);
+				}
+
+				.arrow-link svg {
+					width: 16px;
+					height: 16px;
+					transition: translate var(--transition-fast);
+				}
+
+				.arrow-link:hover svg {
+					translate: 2px 0;
+				}
+
+				:dir(rtl) .arrow-link svg {
+					scale: -1 1;
+				}
+
+				:dir(rtl) .arrow-link:hover svg {
+					translate: -2px 0;
+				}
+
+				/* Tag pills */
+				.chips {
+					display: flex;
+					flex-wrap: wrap;
+					gap: var(--spacing-2);
+					list-style: none;
+					padding: 0;
+				}
+
+				.chips > li {
+					min-width: 0;
+					max-width: 100%;
+				}
+
+				.chip {
+					display: inline-block;
+					max-width: 100%;
+					overflow: hidden;
+					padding: var(--tag-padding-y) 10px;
+					border-radius: var(--radius-full);
+					background: var(--glass-bg);
+					backdrop-filter: var(--glass-blur-sm);
+					-webkit-backdrop-filter: var(--glass-blur-sm);
+					box-shadow: var(--glass-highlight), inset 0 0 0 1px var(--glass-border-outer);
+					font-size: var(--font-size-xs);
+					font-weight: 500;
+					line-height: 1.375rem;
+					color: var(--color-text-secondary);
+					text-decoration: none;
+					text-overflow: ellipsis;
+					white-space: nowrap;
+					vertical-align: middle;
+					transition:
+						color var(--transition-fast),
+						background-color var(--transition-fast),
+						box-shadow var(--transition-fast);
+				}
+
+				.chip:hover {
+					color: var(--color-hover, #FF4500);
+					background: color-mix(in srgb, var(--color-hover, #FF4500) 10%, var(--glass-bg));
+					box-shadow: var(--glass-highlight), inset 0 0 0 1px color-mix(in srgb, var(--color-hover, #FF4500) 35%, transparent);
+				}
+
+				/* Pill buttons */
+				.btn {
+					display: inline-flex;
+					align-items: center;
+					justify-content: center;
+					gap: var(--spacing-2);
+					min-height: 2.5rem;
+					padding: var(--spacing-2) var(--spacing-5);
+					border: 0;
+					border-radius: var(--radius-full);
+					background: var(--mrkrn-button-bg, var(--color-brand));
+					color: var(--mrkrn-button-text, var(--color-on-brand));
+					box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.34), 0 6px 18px color-mix(in srgb, var(--mrkrn-button-bg, var(--color-hover, #FF4500)) 28%, transparent);
+					font: inherit;
+					font-size: var(--font-size-sm);
+					font-weight: 500;
+					line-height: 1;
+					white-space: nowrap;
+					text-decoration: none;
+					cursor: pointer;
+					transition:
+						background-color var(--transition-fast),
+						color var(--transition-fast),
+						box-shadow var(--transition-fast),
+						scale var(--transition-fast);
+				}
+
+				.btn:hover {
+					background: color-mix(in srgb, var(--mrkrn-button-bg, var(--color-brand-hover)), black 10%);
+				}
+
+				.btn:active {
+					scale: 0.96;
+				}
+
+				.btn svg {
+					width: 16px;
+					height: 16px;
+					flex-shrink: 0;
+				}
+
+				.btn--ghost {
+					background: var(--glass-bg);
+					backdrop-filter: var(--glass-blur-sm);
+					-webkit-backdrop-filter: var(--glass-blur-sm);
+					color: var(--color-text);
+					box-shadow:
+						var(--glass-highlight),
+						inset 0 0 0 1px var(--glass-border-outer),
+						var(--shadow-sm);
+				}
+
+				.btn--ghost:hover {
+					background: var(--glass-bg-elevated);
+					box-shadow:
+						var(--glass-highlight),
+						inset 0 0 0 1px color-mix(in srgb, var(--color-hover, #FF4500) 35%, var(--glass-border-outer)),
+						var(--shadow-sm);
+				}
+
+				.btn--sm {
+					min-height: 2rem;
+					padding: var(--spacing-1) var(--spacing-3);
+					font-size: var(--font-size-xs);
+				}
+
+				.icon-btn {
+					display: inline-grid;
+					place-items: center;
+					width: 2.25rem;
+					height: 2.25rem;
+					border-radius: var(--radius-full);
+					background: var(--glass-bg);
+					backdrop-filter: var(--glass-blur-sm);
+					-webkit-backdrop-filter: var(--glass-blur-sm);
+					box-shadow: var(--glass-highlight), inset 0 0 0 1px var(--glass-border-outer);
+					color: var(--color-text-secondary);
+					text-decoration: none;
+					transition:
+						color var(--transition-fast),
+						background-color var(--transition-fast),
+						box-shadow var(--transition-fast);
+				}
+
+				.icon-btn:hover,
+				.icon-btn:focus-visible,
+				.icon-btn:active {
+					color: var(--color-hover, #FF4500);
+					background: color-mix(in srgb, var(--color-hover, #FF4500) 10%, transparent);
+					box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-hover, #FF4500) 40%, transparent);
+				}
+
+				.icon-btn svg {
+					width: 16px;
+					height: 16px;
+				}
+
+				/* Responsive card grid */
+				.post-grid {
+					display: grid;
+					grid-template-columns: repeat(
+						auto-fill,
+						minmax(min(100%, 300px), 1fr)
+					);
+					gap: var(--spacing-6);
+				}
+
+				/* Empty and not-found states */
+				.empty-state {
+					display: flex;
+					flex-direction: column;
+					align-items: center;
+					gap: var(--spacing-3);
+					max-width: 420px;
+					margin-inline: auto;
+					padding-block: var(--spacing-16);
+					text-align: center;
+				}
+
+				.empty-state__title {
+					font-size: var(--font-size-2xl);
+				}
+
+				.empty-state__text {
+					color: var(--color-text-secondary);
+				}
+
+				.empty-state__actions {
+					display: flex;
+					flex-wrap: wrap;
+					justify-content: center;
+					gap: var(--spacing-3);
+					margin-top: var(--spacing-3);
+				}
+			}
+		</style>
+
+		<style>
+			.site-header {
+				position: sticky;
+				top: 0;
+				z-index: 50;
+				background: var(--glass-bg);
+				backdrop-filter: var(--glass-blur);
+				-webkit-backdrop-filter: var(--glass-blur);
+				border-bottom: 1px solid var(--glass-border-outer);
+				box-shadow: var(--glass-highlight);
+			}
+
+			.site-header::before,
+			.site-header::after { content:none; }
+
+			.site-header__inner {
+				display: flex;
+				align-items: center;
+				gap: 12px;
+				min-height: var(--nav-height);
+				padding-block: var(--spacing-2);
+			}
+
+			.site-header__brand-controls { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+			.reader-font-controls {
+				display: inline-flex;
+				align-items: center;
+				height: 2.25rem;
+				border: 1px solid var(--glass-border-outer);
+				border-radius: var(--radius-full);
+				background: var(--glass-bg);
+				backdrop-filter: var(--glass-blur-sm);
+				-webkit-backdrop-filter: var(--glass-blur-sm);
+				box-shadow: var(--glass-highlight);
+				overflow: hidden;
+			}
+			.reader-control {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				min-width: 2.35rem;
+				height: 100%;
+				padding-inline: .65rem;
+				border: 0;
+				border-radius: 0;
+				background: transparent;
+				color: var(--color-text);
+				font: 600 var(--font-size-xs)/1 var(--font-body);
+				cursor: pointer;
+				transition: background-color var(--transition-fast), color var(--transition-fast);
+			}
+			.reader-control + .reader-control {
+				border-inline-start: 1px solid var(--color-border);
+			}
+			.reader-control:hover:not(:disabled),
+			.reader-control:focus-visible,
+			.reader-control:active:not(:disabled) {
+				background: color-mix(in srgb, var(--color-hover, #FF4500) 10%, transparent);
+				color: var(--color-hover, #FF4500);
+			}
+			.reader-control:disabled { opacity: .45; cursor: not-allowed; }
+
+			.brand {
+				display: inline-flex;
+				align-items: center;
+				gap: 10px;
+				min-width: 0;
+				font-size: var(--font-size-base);
+				font-weight: 600;
+				letter-spacing: -0.01em;
+				color: var(--color-text);
+				text-decoration: none;
+			}
+
+			.brand__mark {
+				display: grid;
+				place-items: center;
+				flex-shrink: 0;
+				width: 1.75rem;
+				height: 1.75rem;
+				border-radius: var(--radius);
+				background: var(--color-brand);
+				color: var(--color-on-brand);
+				font-size: var(--font-size-sm);
+				font-weight: 600;
+				letter-spacing: 0;
+			}
+
+			.brand__name {
+				max-width: 16rem;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+			}
+
+			.brand__logo {
+				height: 42px;
+				width: auto;
+				max-width: 210px;
+				object-fit: contain;
+			}
+
+			 .site-nav {
+				min-width: 0;
+				flex: 1 1 auto;
+			}
+
+			/* Long menus wrap rather than push the page wider than the viewport */
+			.site-nav ul {
+				display: flex;
+				flex-wrap: nowrap;
+				gap: 0;
+				list-style: none;
+			}
+
+			.site-nav a {
+				display: block;
+				padding: 6px 7px;
+				border-radius: var(--radius-full);
+				font-size: 13px;
+				font-weight: 500;
+				color: var(--color-text-secondary);
+				text-decoration: none;
+				white-space: nowrap;
+				transition:
+					color var(--transition-fast),
+					background-color var(--transition-fast),
+					box-shadow var(--transition-fast);
+			}
+
+			.site-nav a:hover,
+			.site-nav a:focus-visible {
+				color: var(--color-hover, #FF4500);
+				background: color-mix(in srgb, var(--color-hover, #FF4500) 10%, transparent);
+			}
+
+			.site-nav a[aria-current] {
+				color: var(--color-hover, #FF4500);
+				background: color-mix(in srgb, var(--color-hover, #FF4500) 10%, transparent);
+				box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-hover, #FF4500) 30%, transparent);
+				font-weight: 600;
+			}
+
+			.site-header__actions {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				margin-inline-start: auto;
+				flex-shrink: 0;
+			}
+
+			.site-header__reader-links {
+				display: flex;
+				align-items: center;
+				gap: 4px;
+			}
+
+			.site-header__reader-links .btn--sm {
+				padding-inline: 10px;
+				min-height: 36px;
+			}
+
+			.site-search {
+				position: relative;
+				width: clamp(102px, 9.5vw, 138px);
+				flex: 0 1 138px;
+			}
+
+			.site-search__icon {
+				position: absolute;
+				inset-inline-start: 11px;
+				top: 50%;
+				z-index: 1;
+				width: 15px;
+				height: 15px;
+				translate: 0 -50%;
+				color: var(--color-muted);
+				pointer-events: none;
+			}
+
+			.site-search :global(.site-search__field) {
+				display: block;
+				width: 100%;
+			}
+
+			.site-search :global(.site-search-input) {
+				width: 100%;
+				height: 36px;
+				padding-block: 0;
+				padding-inline: 32px 12px;
+				border: 1px solid var(--glass-border-outer);
+				border-radius: var(--radius-full);
+				background: var(--glass-bg);
+				backdrop-filter: var(--glass-blur-sm);
+				-webkit-backdrop-filter: var(--glass-blur-sm);
+				box-shadow: var(--glass-highlight);
+				color: var(--color-text);
+				font-family: var(--font-body);
+				font-size: var(--font-size-sm);
+				transition:
+					border-color var(--transition-fast),
+					background-color var(--transition-fast),
+					box-shadow var(--transition-fast);
+			}
+
+			.site-search :global(.site-search-input)::placeholder {
+				color: var(--color-muted);
+			}
+
+			.site-search :global(.site-search-input):hover {
+				border-color: var(--color-border-strong);
+			}
+
+			.site-search :global(.site-search-input):focus {
+				outline: 2px solid transparent;
+				border-color: var(--color-muted);
+				box-shadow: 0 0 0 3px var(--color-brand-ring);
+			}
+
+			.site-search__kbd {
+				position: absolute;
+				inset-inline-end: 8px;
+				top: 50%;
+				translate: 0 -50%;
+				padding: 2px 6px;
+				border-radius: var(--radius-sm);
+				background: var(--color-bg);
+				box-shadow: inset 0 0 0 1px var(--color-border);
+				color: var(--color-muted);
+				font-size: 11px;
+				font-weight: 500;
+				line-height: 1.4;
+				pointer-events: none;
+				transition: opacity var(--transition-fast);
+			}
+
+			.site-search:focus-within .site-search__kbd,
+			.site-search:has(input:not(:placeholder-shown)) .site-search__kbd {
+				opacity: 0;
+			}
+
+			.site-search :global(.site-search-results) {
+				top: calc(100% + 8px);
+				inset-inline: auto 0;
+				width: max(100%, 380px);
+				margin-top: 0;
+				padding: 6px;
+				border: 1px solid var(--glass-border-outer);
+				border-radius: 16px;
+				background: var(--glass-bg-elevated);
+				backdrop-filter: var(--glass-blur);
+				-webkit-backdrop-filter: var(--glass-blur);
+				box-shadow: var(--glass-highlight), var(--glass-shadow-hover);
+				max-height: min(420px, 70vh);
+				overflow-y: auto;
+				z-index: 60;
+			}
+
+			.site-search :global(.emdash-live-search-loading),
+			.site-search :global(.emdash-live-search-no-results) {
+				padding: var(--spacing-4);
+				text-align: center;
+				color: var(--color-muted);
+				font-size: var(--font-size-sm);
+			}
+
+			.site-search :global(.site-search-result) {
+				display: grid;
+				gap: 2px;
+				padding: 10px 12px;
+				border: 0;
+				border-radius: var(--radius);
+				color: var(--color-text);
+				text-decoration: none;
+			}
+
+			.site-search :global(.site-search-result):hover,
+			.site-search :global(.site-search-result):focus,
+			.site-search :global(.site-search-result.focused) {
+				background: var(--color-fill);
+				outline: 2px solid transparent;
+				outline-offset: -2px;
+			}
+
+			.site-search :global(.emdash-live-search-result-title) {
+				order: 2;
+				font-size: var(--font-size-sm);
+				font-weight: 500;
+			}
+
+			.site-search :global(.emdash-live-search-result-collection) {
+				order: 1;
+				font-family: var(--font-mono);
+				font-size: 11px;
+				letter-spacing: var(--tracking-wider);
+				text-transform: uppercase;
+				color: var(--color-muted);
+			}
+
+			.site-search :global(.emdash-live-search-result-snippet) {
+				order: 3;
+				display: -webkit-box;
+				-webkit-line-clamp: 2;
+				-webkit-box-orient: vertical;
+				overflow: hidden;
+				font-size: var(--font-size-xs);
+				line-height: var(--leading-snug);
+				color: var(--color-text-secondary);
+			}
+
+			.site-search :global(.emdash-live-search-result-snippet mark) {
+				padding: 0 2px;
+				border-radius: 3px;
+				background: var(--color-fill-strong);
+				color: var(--color-text);
+			}
+
+			.site-search-link {
+				display: none;
+			}
+
+			.site-footer {
+				background: var(--mrkrn-footer-bg, transparent);
+				color: var(--mrkrn-footer-text, var(--color-text-secondary));
+			}
+
+			.site-footer__inner {
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				gap: 12px;
+				padding-block: 24px;
+			}
+
+			.site-footer[data-footer-align="left"] .site-footer__inner {
+				align-items: flex-start;
+			}
+
+			.site-footer[data-footer-align="right"] .site-footer__inner {
+				align-items: flex-end;
+			}
+
+			.site-footer[data-footer-align="left"] .site-footer__pages,
+			.site-footer[data-footer-align="left"] .site-footer__social {
+				justify-content: flex-start;
+			}
+
+			.site-footer[data-footer-align="right"] .site-footer__pages,
+			.site-footer[data-footer-align="right"] .site-footer__social {
+				justify-content: flex-end;
+			}
+
+			.site-footer[data-footer-align="left"] .site-footer__meta {
+				text-align: left;
+			}
+
+			.site-footer[data-footer-align="right"] .site-footer__meta {
+				text-align: right;
+			}
+
+			.site-footer[data-footer-order="pages-social-meta"] [data-footer-section="pages"] { order: 1; }
+			.site-footer[data-footer-order="pages-social-meta"] [data-footer-section="social"] { order: 2; }
+			.site-footer[data-footer-order="pages-social-meta"] [data-footer-section="meta"] { order: 3; }
+
+			.site-footer[data-footer-order="social-pages-meta"] [data-footer-section="social"] { order: 1; }
+			.site-footer[data-footer-order="social-pages-meta"] [data-footer-section="pages"] { order: 2; }
+			.site-footer[data-footer-order="social-pages-meta"] [data-footer-section="meta"] { order: 3; }
+
+			.site-footer[data-footer-order="meta-pages-social"] [data-footer-section="meta"] { order: 1; }
+			.site-footer[data-footer-order="meta-pages-social"] [data-footer-section="pages"] { order: 2; }
+			.site-footer[data-footer-order="meta-pages-social"] [data-footer-section="social"] { order: 3; }
+
+			@media (min-width: 760px) {
+				.site-footer[data-footer-layout="row"] .site-footer__inner {
+					flex-direction: row;
+					flex-wrap: wrap;
+					justify-content: space-between;
+					align-items: center;
+					gap: 16px 24px;
+				}
+			}
+
+			.site-footer__pages {
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				flex-wrap: wrap;
+				gap: 12px 24px;
+				margin: 0;
+			}
+
+			.site-footer__pages a {
+				color: var(--mrkrn-footer-text, var(--color-text-secondary));
+				text-decoration: none;
+				transition: color var(--transition-fast), border-color var(--transition-fast), background-color var(--transition-fast);
+			}
+
+			.site-footer__pages a:hover,
+			.site-footer__pages a:focus-visible {
+				color: var(--mrkrn-footer-accent, var(--color-hover, var(--color-brand)));
+			}
+
+			.site-footer[data-footer-pages-style="pills"] .site-footer__pages {
+				gap: 8px;
+			}
+
+			.site-footer[data-footer-pages-style="pills"] .site-footer__pages a {
+				padding: 5px 12px;
+				border-radius: 999px;
+				border: 1px solid color-mix(in srgb, var(--mrkrn-footer-text, var(--color-border)) 28%, transparent);
+				background: color-mix(in srgb, var(--mrkrn-footer-accent, var(--color-hover)) 6%, transparent);
+				font-size: 0.85rem;
+			}
+
+			.site-footer[data-footer-pages-style="pills"] .site-footer__pages a:hover {
+				border-color: var(--mrkrn-footer-accent, var(--color-hover, var(--color-brand)));
+				background: color-mix(in srgb, var(--mrkrn-footer-accent, var(--color-hover)) 14%, transparent);
+			}
+
+			.site-footer[data-footer-pages-style="columns"] .site-footer__pages {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(120px, auto));
+				gap: 8px 24px;
+			}
+
+			.site-footer__social {
+				margin: 0;
+			}
+
+			.site-footer__meta {
+				margin: 0;
+				text-align: center;
+				color: var(--mrkrn-footer-text, var(--color-muted));
+			}
+
+			.site-footer__meta a {
+				color: var(--mrkrn-footer-accent, var(--color-text-secondary));
+			}
+
+			.site-footer__meta a:hover {
+				color: var(--mrkrn-footer-accent, var(--color-hover, var(--color-brand)));
+			}
+
+			.site-footer__custom {
+				line-height: 1.65;
+			}
+
+			.site-footer__custom p {
+				margin: 0;
+			}
+
+			/* Footer social links: consistent icon buttons for RSS and social profiles. */
+			.site-footer__social {
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				flex-wrap: wrap;
+				gap: var(--spacing-2);
+				margin: 0;
+			}
+
+			.site-footer__social a {
+				display: inline-grid;
+				place-items: center;
+				width: 2.25rem;
+				height: 2.25rem;
+				border-radius: var(--radius-full);
+				color: var(--mrkrn-footer-text, var(--color-text-secondary));
+				text-decoration: none;
+				transition:
+					color var(--transition-fast),
+					background-color var(--transition-fast),
+					box-shadow var(--transition-fast);
+			}
+
+			.site-footer__social a:hover {
+				color: var(--mrkrn-footer-accent, var(--color-hover, var(--color-brand)));
+				background: color-mix(in srgb, var(--mrkrn-footer-accent, var(--color-hover, var(--color-brand))) 10%, transparent);
+				box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mrkrn-footer-accent, var(--color-hover, var(--color-brand))) 35%, transparent);
+			}
+
+			.site-footer__social svg {
+				display: block;
+				width: 18px;
+				height: 18px;
+			}
+
+			/* Footer */
+			.site-footer__grid {
+				display: grid;
+				grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+				gap: var(--spacing-10);
+				padding-block: var(--spacing-16) var(--spacing-12);
+			}
+
+			.site-footer__tagline {
+				margin-top: var(--spacing-4);
+				max-width: 34ch;
+				font-size: var(--font-size-sm);
+				color: var(--color-text-secondary);
+			}
+
+			.site-footer__col .eyebrow,
+			.site-footer__widgets :global(.widget__title) {
+				margin-bottom: var(--spacing-4);
+			}
+
+			.site-footer__links {
+				display: grid;
+				gap: var(--spacing-3);
+				list-style: none;
+			}
+
+			.site-footer__links a {
+				display: inline-flex;
+				align-items: center;
+				gap: var(--spacing-2);
+				font-size: var(--font-size-sm);
+				color: var(--color-text-secondary);
+				text-decoration: none;
+			}
+
+			.site-footer__links a:hover {
+				color: var(--color-text);
+			}
+
+			.site-footer__links svg {
+				width: 17px;
+				height: 17px;
+			}
+
+			.site-footer__widgets :global(.widget-area) {
+				display: grid;
+				gap: var(--spacing-8);
+			}
+
+			.site-footer__widgets :global(.widget__title) {
+				font-family: var(--font-mono);
+				font-size: var(--font-size-label);
+				font-weight: 500;
+				letter-spacing: var(--tracking-wider);
+				text-transform: uppercase;
+				color: var(--color-muted);
+			}
+
+			.site-footer__widgets :global(.widget__content) {
+				font-size: var(--font-size-sm);
+				line-height: var(--leading-relaxed);
+				color: var(--color-text-secondary);
+			}
+
+			.site-footer__widgets :global(.widget__content ul) {
+				display: grid;
+				gap: var(--spacing-3);
+				list-style: none;
+			}
+
+			.site-footer__bottom-inner {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: var(--spacing-4);
+				padding-block: var(--spacing-5);
+			}
+
+			.site-footer__meta {
+				font-size: var(--font-size-xs);
+				color: var(--mrkrn-footer-text, var(--color-muted));
+			}
+
+			.site-footer__meta a {
+				color: var(--mrkrn-footer-accent, var(--color-text-secondary));
+			}
+
+			/* Keep only the MRKRN wordmark orange; the copyright sentence stays neutral. */
+			.site-footer .site-footer__meta a,
+			.site-footer .site-footer__meta a:hover {
+				color: var(--color-hover, #FF4500);
+				text-decoration: none;
+			}
+
+			.theme-switcher {
+				display: inline-flex;
+				gap: 2px;
+				padding: 3px;
+				border-radius: var(--radius-full);
+				background: var(--color-fill);
+			}
+
+			.theme-btn {
+				display: grid;
+				place-items: center;
+				width: 2.25rem;
+				height: 2.25rem;
+				padding: 0;
+				border: 1px solid var(--glass-border-outer);
+				border-radius: var(--radius-full);
+				background: var(--glass-bg);
+				backdrop-filter: var(--glass-blur-sm);
+				-webkit-backdrop-filter: var(--glass-blur-sm);
+				box-shadow: var(--glass-highlight);
+				color: var(--color-text-secondary);
+				cursor: pointer;
+				transition:
+					color var(--transition-fast),
+					border-color var(--transition-fast),
+					background-color var(--transition-fast),
+					box-shadow var(--transition-fast);
+			}
+
+			.theme-btn:hover,
+			.theme-btn:focus-visible,
+			.theme-btn:active {
+				color: var(--color-hover, #FF4500);
+				border-color: color-mix(in srgb, var(--color-hover, #FF4500) 40%, transparent);
+				background: color-mix(in srgb, var(--color-hover, #FF4500) 10%, transparent);
+			}
+
+			.theme-btn.active {
+				background: var(--color-surface);
+				color: var(--color-text);
+				box-shadow:
+					0 0 0 1px var(--color-ring),
+					var(--shadow-sm);
+			}
+
+			.theme-btn svg {
+				width: 15px;
+				height: 15px;
+			}
+
+			@media (forced-colors: active) {
+				.site-nav a[aria-current],
+				.theme-btn.active {
+					border: 1px solid CanvasText;
+				}
+			}
+
+			@media (max-width: 1100px) {
+				.site-search { display: none; }
+				.site-search-link { display: inline-grid; }
+			}
+
+			@media (max-width: 900px) {
+				.site-footer__grid {
+					grid-template-columns: repeat(2, minmax(0, 1fr));
+					gap: var(--spacing-8);
+					padding-block: var(--spacing-12) var(--spacing-10);
+				}
+
+				.site-footer__brand {
+					grid-column: 1 / -1;
+				}
+			}
+
+			/* Phones: brand and actions on the first row, the nav on its own row */
+			@media (max-width: 640px) {
+				.site-header { position: sticky; }
+
+				.site-header__inner {
+					flex-wrap: wrap;
+					row-gap: var(--spacing-1);
+					padding-block: var(--spacing-3) var(--spacing-2);
+				}
+				.site-header__brand-controls { max-width: calc(100% - 7rem); gap: 6px; }
+				.brand__logo { max-width: min(36vw, 170px); height: 36px; }
+
+				.site-nav {
+					order: 3;
+					flex-basis: 100%;
+					margin-inline-start: -10px;
+				}
+
+				.site-nav a {
+					padding: 8px 10px;
+				}
+
+				.site-search {
+					display: none;
+				}
+
+				.site-search-link {
+					display: inline-grid;
+					width: 2.5rem;
+					height: 2.5rem;
+				}
+			}
+
+			@media (max-width: 560px) {
+				.site-footer__grid {
+					grid-template-columns: minmax(0, 1fr);
+				}
+
+				.brand__name {
+					max-width: 9rem;
+				}
+				.reader-font-controls { height: 2.1rem; }
+				.reader-control { min-width: 2rem; padding-inline: .5rem; }
+				.theme-btn { width: 2.1rem; height: 2.1rem; }
+			}
+		</style>
+
+		<script>
+			// ⌘K / Ctrl+K focuses the header search
+			const searchInput =
+				document.querySelector<HTMLInputElement>(".site-search-input");
+			const kbd = document.querySelector(".site-search__kbd span");
+			if (kbd && !/Mac|iPhone|iPad|iPod/.test(navigator.platform)) {
+				kbd.textContent = "Ctrl K";
+			}
+			document.addEventListener("keydown", (e) => {
+				if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k") return;
+				// The header search is hidden on small screens; leave the shortcut to the browser there
+				if (!searchInput || searchInput.getClientRects().length === 0) return;
+				e.preventDefault();
+				searchInput.focus();
+			});
+		</script>
+		<EmDashBodyEnd page={pageCtx} />
+	</body>
+</html>

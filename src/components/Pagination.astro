@@ -1,0 +1,224 @@
+---
+interface Props {
+	/** Path of the first page, e.g. "/posts" */
+	basePath: string;
+	cursor?: string;
+	nextCursor?: string;
+	/** Numbered pagination (used when totalPages > 1) */
+	currentPage?: number;
+	totalPages?: number;
+	/** Extra query parameters preserved across page links (e.g. sort order) */
+	params?: Record<string, string>;
+}
+
+const { basePath, cursor, nextCursor, currentPage, totalPages, params } = Astro.props;
+const buildHref = (extraCursor?: string) => {
+	const search = new URLSearchParams(params);
+	if (extraCursor) search.set("cursor", extraCursor);
+	const qs = search.toString();
+	return qs ? `${basePath}?${qs}` : basePath;
+};
+const buildPageHref = (page: number) => {
+	const search = new URLSearchParams(params);
+	if (page > 1) search.set("page", String(page));
+	const qs = search.toString();
+	return qs ? `${basePath}?${qs}` : basePath;
+};
+
+const isNumbered = typeof totalPages === "number" && totalPages > 1 && typeof currentPage === "number";
+const pageTokens: Array<number | "ellipsis"> = [];
+if (isNumbered) {
+	if (totalPages <= 7) {
+		for (let i = 1; i <= totalPages; i++) pageTokens.push(i);
+	} else {
+		const pages = new Set<number>([1, totalPages, currentPage - 1, currentPage, currentPage + 1]);
+		const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+		for (let i = 0; i < sorted.length; i++) {
+			if (i > 0 && sorted[i] - sorted[i - 1] > 1) pageTokens.push("ellipsis");
+			pageTokens.push(sorted[i]);
+		}
+	}
+}
+---
+
+{
+	isNumbered ? (
+		<nav class="pagination pagination--numbered" aria-label="Pagination">
+			<div class="pagination__group">
+				{currentPage > 1 ? (
+					<a href={buildPageHref(1)} class="pagination__btn" aria-label="First page">First</a>
+				) : (
+					<span class="pagination__btn pagination__btn--disabled" aria-disabled="true">First</span>
+				)}
+				{currentPage > 1 ? (
+					<a href={buildPageHref(currentPage - 1)} class="pagination__btn" aria-label="Previous page">Prev</a>
+				) : (
+					<span class="pagination__btn pagination__btn--disabled" aria-disabled="true">Prev</span>
+				)}
+			</div>
+
+			<ol class="pagination__pages">
+				{pageTokens.map((token) => (
+					<li>
+						{token === "ellipsis" ? (
+							<span class="pagination__ellipsis" aria-hidden="true">…</span>
+						) : token === currentPage ? (
+							<a href={buildPageHref(token)} class="pagination__num" aria-current="page">{token}</a>
+						) : (
+							<a href={buildPageHref(token)} class="pagination__num" aria-label={`Page ${token}`}>{token}</a>
+						)}
+					</li>
+				))}
+			</ol>
+
+			<div class="pagination__group">
+				{currentPage < totalPages ? (
+					<a href={buildPageHref(currentPage + 1)} class="pagination__btn" aria-label="Next page">Next</a>
+				) : (
+					<span class="pagination__btn pagination__btn--disabled" aria-disabled="true">Next</span>
+				)}
+				{currentPage < totalPages ? (
+					<a href={buildPageHref(totalPages)} class="pagination__btn" aria-label="Last page">Last</a>
+				) : (
+					<span class="pagination__btn pagination__btn--disabled" aria-disabled="true">Last</span>
+				)}
+			</div>
+		</nav>
+	) : (cursor || nextCursor) && (
+		<nav class="pagination" aria-label="Pagination">
+			{cursor && (
+				<a href={buildHref()} class="btn btn--ghost">
+					<svg
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.75"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path d="M19 12H5" />
+						<path d="m12 19-7-7 7-7" />
+					</svg>
+					First page
+				</a>
+			)}
+			{nextCursor && (
+				<a
+					href={buildHref(nextCursor)}
+					class="btn btn--ghost pagination__next"
+				>
+					Next page
+					<svg
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.75"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path d="M5 12h14" />
+						<path d="m12 5 7 7-7 7" />
+					</svg>
+				</a>
+			)}
+		</nav>
+	)
+}
+
+<style>
+	.pagination {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--spacing-3);
+		margin-top: var(--spacing-10);
+	}
+
+	.pagination--numbered {
+		align-items: center;
+		justify-content: space-between;
+		padding-top: var(--spacing-6);
+		border-top: 1px solid var(--color-border);
+		gap: var(--spacing-3);
+	}
+
+	.pagination__group,
+	.pagination__pages {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.pagination__btn,
+	.pagination__num {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 2.25rem;
+		height: 2.25rem;
+		padding-inline: 0.75rem;
+		border: 1px solid var(--glass-border-outer);
+		border-radius: var(--radius-full);
+		background: var(--glass-bg);
+		backdrop-filter: var(--glass-blur-sm);
+		-webkit-backdrop-filter: var(--glass-blur-sm);
+		box-shadow: var(--glass-highlight);
+		color: var(--color-text-secondary);
+		font-size: var(--font-size-xs);
+		font-weight: 500;
+		font-variant-numeric: tabular-nums;
+		text-decoration: none;
+		transition: color var(--transition-fast), border-color var(--transition-fast), background-color var(--transition-fast);
+	}
+
+	.pagination__num {
+		padding-inline: 0.5rem;
+	}
+
+	.pagination__btn:not(.pagination__btn--disabled):hover,
+	.pagination__btn:not(.pagination__btn--disabled):focus-visible,
+	.pagination__num:hover,
+	.pagination__num:focus-visible {
+		color: var(--color-hover, #FF4500);
+		border-color: color-mix(in srgb, var(--color-hover, #FF4500) 40%, transparent);
+		background: color-mix(in srgb, var(--color-hover, #FF4500) 10%, transparent);
+		outline: none;
+	}
+
+	.pagination__num[aria-current="page"] {
+		color: var(--color-hover, #FF4500);
+		border-color: color-mix(in srgb, var(--color-hover, #FF4500) 40%, transparent);
+		background: color-mix(in srgb, var(--color-hover, #FF4500) 10%, transparent);
+		font-weight: 600;
+	}
+
+	.pagination__btn--disabled {
+		opacity: 0.42;
+		cursor: not-allowed;
+	}
+
+	.pagination__ellipsis {
+		padding-inline: 0.25rem;
+		color: var(--color-muted);
+		font-size: var(--font-size-sm);
+	}
+
+	.pagination__next {
+		margin-inline-start: auto;
+	}
+
+	.pagination svg:dir(rtl) {
+		scale: -1 1;
+	}
+
+	@media (max-width: 560px) {
+		.pagination--numbered {
+			justify-content: center;
+		}
+	}
+</style>

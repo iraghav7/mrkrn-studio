@@ -1,0 +1,43 @@
+---
+export const prerender = false;
+
+import { getEmDashEntry } from "emdash";
+import PostDetail from "../components/PostDetail.astro";
+import { formatPostPermalink, matchIncomingPermalink } from "../utils/permalinks.mjs";
+import { getServerThemeContext } from "../utils/theme-settings-ssr";
+
+const { permalink } = await getServerThemeContext(Astro.url.origin);
+const match = matchIncomingPermalink(Astro.url.pathname, permalink);
+
+if (!match) {
+	return Astro.rewrite("/404");
+}
+
+if (match.kind === "category" || match.kind === "tag") {
+	const search = Astro.url.search ? `&${Astro.url.search.slice(1)}` : "";
+	return Astro.rewrite(`/${match.kind}/${encodeURIComponent(match.slug)}?_mrkrn_tax=1${search}`);
+}
+
+const lookupKey = match.slug || match.postId;
+const { entry: post, error: postError, cacheHint } = await getEmDashEntry("posts", lookupKey);
+if (postError) throw postError;
+if (!post) {
+	return Astro.rewrite("/404");
+}
+
+const canonicalPath = formatPostPermalink(post, permalink);
+if (
+	permalink.redirectOldUrls &&
+	canonicalPath &&
+	!canonicalPath.includes("?") &&
+	Astro.url.pathname !== canonicalPath
+) {
+	const target = new URL(canonicalPath, Astro.url);
+	target.search = Astro.url.search;
+	return Astro.redirect(target.href, 301);
+}
+
+if (Astro.cache?.enabled && cacheHint) Astro.cache.set(cacheHint);
+---
+
+<PostDetail post={post} slug={post.id} />

@@ -1,0 +1,232 @@
+---
+import { getEmDashCollection, getTermsForEntries } from "emdash";
+import { env } from "virtual:emdash/env";
+import Base from "../../layouts/Base.astro";
+import PostCard from "../../components/PostCard.astro";
+import Pagination from "../../components/Pagination.astro";
+import { getEngagementPopularityScores, sortEntriesByPopularity } from "../../utils/engagement";
+import { getServerThemeContext } from "../../utils/theme-settings-ssr";
+
+const { theme } = await getServerThemeContext(Astro.url.origin);
+const PAGE_SIZE = theme.archivePostsPerPage;
+
+const SORT_OPTIONS = {
+	newest: {
+		label: "Newest first",
+		orderBy: { published_at: "desc" as const },
+	},
+	popular: {
+		label: "Popular",
+		orderBy: { is_featured: "desc" as const, published_at: "desc" as const },
+	},
+	oldest: {
+		label: "Oldest first",
+		orderBy: { published_at: "asc" as const },
+	},
+	"title-asc": {
+		label: "Title (A–Z)",
+		orderBy: { title: "asc" as const },
+	},
+	"title-desc": {
+		label: "Title (Z–A)",
+		orderBy: { title: "desc" as const },
+	},
+} as const;
+
+type SortKey = keyof typeof SORT_OPTIONS;
+const rawSort = Astro.url.searchParams.get("sort") ?? "newest";
+const sortKey: SortKey = rawSort in SORT_OPTIONS ? (rawSort as SortKey) : "newest";
+const activeSort = SORT_OPTIONS[sortKey];
+const paginationParams = sortKey === "newest" ? undefined : { sort: sortKey };
+
+const db = (env as { DB?: D1Database } | undefined)?.DB;
+let totalPosts = 0;
+if (db) {
+	const countRow = await db
+		.prepare("SELECT COUNT(*) AS total FROM ec_posts WHERE status = 'published' AND deleted_at IS NULL")
+		.first<{ total: number }>();
+	totalPosts = Number(countRow?.total ?? 0);
+} else {
+	const allPublished = await getEmDashCollection("posts", { status: "published", limit: 1000 });
+	totalPosts = allPublished.entries.length;
+}
+
+const totalPages = Math.max(1, Math.ceil(totalPosts / PAGE_SIZE));
+const rawPage = Number.parseInt(Astro.url.searchParams.get("page") ?? "1", 10);
+const currentPage = Number.isFinite(rawPage) && rawPage >= 1 ? Math.min(rawPage, totalPages) : 1;
+const offset = (currentPage - 1) * PAGE_SIZE;
+
+let posts;
+let cacheHint;
+
+if (sortKey === "popular") {
+	const engagementScores = await getEngagementPopularityScores(db);
+	const allResult = await getEmDashCollection("posts", {
+		status: "published",
+		orderBy: { published_at: "desc" },
+		limit: 1000,
+	});
+	cacheHint = allResult.cacheHint;
+	const sorted = sortEntriesByPopularity(allResult.entries, engagementScores);
+	posts = sorted.slice(offset, offset + PAGE_SIZE);
+} else {
+	// Sort and paginate in the database using limit + offset.
+	const result = await getEmDashCollection("posts", {
+		status: "published",
+		orderBy: activeSort.orderBy,
+		limit: PAGE_SIZE,
+		...(offset > 0 ? { offset } : {}),
+	});
+	posts = result.entries;
+	cacheHint = result.cacheHint;
+}
+
+if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
+
+// Single batched query for tags across all posts, instead of one
+// getEntryTerms() call per post (which would be N round-trips).
+// Bylines are already hydrated on entry.data.bylines.
+const tagsByEntry = await getTermsForEntries(
+	"posts",
+	posts.map((p) => p.data.id),
+	"tag",
+);
+
+const postsWithTags = posts.map((post) => ({
+	post,
+	tags: tagsByEntry.get(post.data.id) ?? [],
+}));
+---
+
+<Base title="All Posts" description="Browse all blog posts">
+	<header class="band intro">
+		<div class="frame archive-header">
+			<div>
+				<p class="eyebrow">Archive</p>
+				<h1 class="intro__title">{theme.archiveHeading}</h1>
+				<p class="intro__lead">{theme.archiveSubtitle}</p>
+			</div>
+			{theme.archiveSortVisible && (
+				<form method="get" action="/posts" class="archive-sort" data-archive-sort>
+					<label for="posts-sort" class="archive-sort__label">Sort by</label>
+					<select id="posts-sort" name="sort" class="archive-sort__select" onchange="this.form.submit()">
+						{Object.entries(SORT_OPTIONS).map(([key, option]) => (
+							<option value={key} selected={key === sortKey}>{option.label}</option>
+						))}
+					</select>
+					<noscript><button type="submit" class="btn btn--ghost btn--sm">Apply</button></noscript>
+				</form>
+			)}
+		</div>
+	</header>
+
+	<section class="band section archive-band">
+		<div class="frame">
+			{
+				posts.length === 0 ? (
+					<div class="empty-state">
+						<h2 class="empty-state__title">
+							{currentPage > 1 ? "No more posts" : "No posts yet"}
+						</h2>
+						<p class="empty-state__text">
+							{currentPage > 1
+								? "You have reached the end of the archive."
+								: "Published posts will show up here."}
+						</p>
+						{currentPage > 1 && (
+							<div class="empty-state__actions">
+								<a href={sortKey === "newest" ? "/posts" : `/posts?sort=${encodeURIComponent(sortKey)}`} class="btn btn--ghost">
+									First page
+								</a>
+							</div>
+						)}
+					</div>
+				) : (
+					<>
+						<ol class="archive__list">
+							{postsWithTags.map(({ post, tags }) => (
+								<li>
+									<PostCard post={post} tags={tags} variant="row" />
+								</li>
+							))}
+						</ol>
+						<Pagination
+							basePath="/posts"
+							currentPage={currentPage}
+							totalPages={totalPages}
+							params={paginationParams}
+						/>
+					</>
+				)
+			}
+		</div>
+	</section>
+</Base>
+
+<style>
+	.archive-header {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: var(--spacing-4) var(--spacing-6);
+	}
+
+	.archive-sort {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.25rem 0.75rem 0.25rem 0.9rem;
+		border: 1px solid var(--glass-border-outer);
+		border-radius: var(--radius-full);
+		background: var(--glass-bg);
+		backdrop-filter: var(--glass-blur-sm);
+		-webkit-backdrop-filter: var(--glass-blur-sm);
+		box-shadow: var(--glass-highlight);
+		transition: border-color var(--transition-fast), background-color var(--transition-fast);
+	}
+
+	.archive-sort:hover,
+	.archive-sort:focus-within {
+		border-color: color-mix(in srgb, var(--color-hover, #FF4500) 45%, transparent);
+		background: color-mix(in srgb, var(--color-hover, #FF4500) 6%, var(--color-surface));
+	}
+
+	.archive-sort__label {
+		font-size: var(--font-size-xs);
+		font-weight: 600;
+		color: var(--color-muted);
+		white-space: nowrap;
+	}
+
+	.archive-sort__select {
+		min-height: 2rem;
+		padding-inline: 0.15rem 0.25rem;
+		border: 0;
+		background: transparent;
+		color: var(--color-text);
+		font: 600 var(--font-size-sm)/1.2 var(--font-body);
+		cursor: pointer;
+	}
+
+	.archive-sort__select:focus {
+		outline: none;
+	}
+
+	.archive-sort__select:focus-visible {
+		color: var(--color-hover, #FF4500);
+	}
+
+	/* The band's rule doubles as the first row divider */
+	.archive-band {
+		padding-block-start: 0;
+	}
+
+	.archive__list {
+		list-style: none;
+	}
+
+	.archive__list > li + li {
+		border-block-start: 1px solid var(--color-border);
+	}
+</style>

@@ -1,0 +1,102 @@
+---
+import { getSiteSettings } from "emdash";
+import { env } from "virtual:emdash/env";
+import Base from "../../layouts/Base.astro";
+import { resolveBlogSiteIdentity } from "../../utils/site-identity";
+import { getServerThemeContext } from "../../utils/theme-settings-ssr";
+import { getVisualStoryUrl } from "../../utils/page-url";
+import { getPublishedVisualStories } from "../../utils/visual-stories-ssr";
+
+const db = (env as { DB?: Parameters<typeof getPublishedVisualStories>[0] } | undefined)?.DB;
+const [stories, settingsRaw, { theme }] = await Promise.all([
+	getPublishedVisualStories(db, 36),
+	getSiteSettings(),
+	getServerThemeContext(Astro.url.origin),
+]);
+const { siteTitle } = resolveBlogSiteIdentity(settingsRaw, { description: theme.siteMetaDescription });
+const categories = [...new Set(stories.map((story) => story.category.trim()).filter(Boolean))];
+---
+
+<Base
+	title={`Visual Stories — ${siteTitle || "MRKRN"}`}
+	pageTitle="Visual Stories"
+	description={`Fast, swipeable portrait Visual Stories from ${siteTitle || "MRKRN"}.`}
+	canonical={new URL("/visual-stories", Astro.url.origin).toString()}
+>
+	<section class="band section">
+		<div class="frame vs-index">
+			<header class="vs-index__header">
+				<span class="eyebrow">Visual Stories</span>
+				<h1 class="intro__title">Visual Stories</h1>
+				<p class="intro__lead">Full-screen swipeable explainers and highlights formatted for instant reading.</p>
+			</header>
+
+			{categories.length > 1 && (
+				<nav class="vs-filters" aria-label="Filter stories by category">
+					<button type="button" class="vs-filter-pill is-active" data-vs-filter="all" aria-pressed="true">
+						All ({stories.length})
+					</button>
+					{categories.map((cat) => (
+						<button type="button" class="vs-filter-pill" data-vs-filter={cat.toLowerCase()} aria-pressed="false">
+							{cat} ({stories.filter((s) => s.category.trim().toLowerCase() === cat.toLowerCase()).length})
+						</button>
+					))}
+				</nav>
+			)}
+
+			{stories.length === 0 ? (
+				<div class="empty-state">
+					<h2 class="empty-state__title">No Visual Stories published yet.</h2>
+					<p class="empty-state__text">Publish your first 9:16 Visual Story inside MRKRN Studio to feature it here and in your sitemap.</p>
+				</div>
+			) : (
+				<div class="vs-grid" id="vs-gallery-grid">
+					{stories.map((story) => (
+						<a
+							href={getVisualStoryUrl(story.slug)}
+							class="vs-tile"
+							data-vs-category={story.category.trim().toLowerCase()}
+							aria-label={story.title}
+						>
+							<div class="vs-tile__media">
+								{story.posterPortraitUrl ? (
+									<img src={story.posterPortraitUrl} alt={story.title} loading="lazy" decoding="async" />
+								) : (
+									<div class="vs-tile__fallback" />
+								)}
+								<span class="vs-tile__badge">{story.slides.length} slides</span>
+							</div>
+							<div class="vs-tile__body">
+								<span class="vs-tile__cat">{story.category}</span>
+								<h2 class="vs-tile__title">{story.title}</h2>
+								{story.summary && <p class="vs-tile__summary">{story.summary}</p>}
+							</div>
+						</a>
+					))}
+				</div>
+			)}
+		</div>
+	</section>
+</Base>
+
+<script is:inline>
+	(() => {
+		const pills = document.querySelectorAll("[data-vs-filter]");
+		const tiles = document.querySelectorAll("#vs-gallery-grid [data-vs-category]");
+		if (!pills.length || !tiles.length) return;
+		pills.forEach((pill) => {
+			pill.addEventListener("click", () => {
+				const selected = pill.getAttribute("data-vs-filter") || "all";
+				pills.forEach((btn) => {
+					const active = btn === pill;
+					btn.classList.toggle("is-active", active);
+					btn.setAttribute("aria-pressed", active ? "true" : "false");
+				});
+				tiles.forEach((tile) => {
+					const cat = tile.getAttribute("data-vs-category") || "";
+					tile.hidden = selected !== "all" && cat !== selected;
+				});
+			});
+		});
+	})();
+</script>

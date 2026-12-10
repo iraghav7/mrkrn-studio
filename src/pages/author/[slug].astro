@@ -1,0 +1,132 @@
+---
+import { decodeSlug, getBylineBySlug, getEntriesByByline, getTermsForEntries } from "emdash";
+import type { ContentEntry, InferCollectionData } from "emdash";
+import Base from "../../layouts/Base.astro";
+import PostCard from "../../components/PostCard.astro";
+import { getAuthorAvatarInitials } from "../../utils/brand-svg.mjs";
+import { getServerThemeContext } from "../../utils/theme-settings-ssr";
+
+const slug = decodeSlug(Astro.params.slug);
+const profile = slug ? await getBylineBySlug(slug) : null;
+if (!profile) return Astro.rewrite("/404");
+
+const bylineId = typeof profile.translationGroup === "string" ? profile.translationGroup : profile.id;
+const entries = (await getEntriesByByline("posts", bylineId)) as unknown as ContentEntry<InferCollectionData<"posts">>[];
+const posts = entries.filter((entry) => entry.data.status === "published");
+const tagsByEntry = await getTermsForEntries("posts", posts.map((post) => post.data.id), "tag");
+const cards = posts.map((post) => ({
+	post,
+	tags: (tagsByEntry.get(post.data.id) ?? []).map((tag) => ({ slug: tag.slug, label: tag.label })),
+}));
+const avatar = profile.avatarStorageKey
+	? (Astro.locals.emdash?.getPublicMediaUrl?.(profile.avatarStorageKey) ??
+		`/_emdash/api/media/file/${profile.avatarStorageKey.split("/").map(encodeURIComponent).join("/")}`)
+	: null;
+const { theme } = await getServerThemeContext(Astro.url.origin);
+const initial = getAuthorAvatarInitials(profile.displayName || "M", theme.authorAvatarLetterCount);
+const isAuthenticated = !!Astro.locals.user?.id;
+---
+
+<Base title={`${profile.displayName} — Author`} description={profile.bio || `Articles by ${profile.displayName} at MRKRN.`}>
+	<header class="band intro">
+		<div class="frame author-intro">
+			{avatar ? <img class="author-intro__avatar" src={avatar} alt="" /> : <span class="author-intro__avatar author-intro__avatar--initial" data-letters={String(initial.length)}>{initial}</span>}
+			<div>
+				<p class="eyebrow byline__box3">{theme.authorBox3Text || "Author"}</p>
+				<h1 class="intro__title author-intro__name">{profile.displayName}</h1>
+				{profile.bio && <p class="author-intro__bio">{profile.bio}</p>}
+				<div class="author-follow" data-author-follow data-author-slug={slug} data-author-name={profile.displayName} data-reader-authenticated={isAuthenticated ? "true" : "false"}>
+					<button type="button" class="btn btn--ghost btn--sm" data-follow-author aria-pressed="false" aria-label="Follow author; count loading"><span data-follow-label>Follow</span></button>
+					<span class="author-follow__total"><span class="article-action__count" data-follower-count>—</span> followers</span>
+					<span class="sr-only" data-follow-status role="status" aria-live="polite"></span>
+				</div>
+			</div>
+		</div>
+	</header>
+	<section class="band section">
+		<div class="frame">
+			{cards.length > 0 ? (
+				<div class="post-grid">
+					{cards.map(({ post, tags }) => <PostCard post={post} tags={tags} variant="card" headingLevel={2} />)}
+				</div>
+			) : (
+				<div class="empty-state">
+					<h2 class="empty-state__title">No published stories yet</h2>
+					<p class="empty-state__text">Published articles by this author will appear here.</p>
+				</div>
+			)}
+		</div>
+	</section>
+</Base>
+
+<script>
+	const followRoot = document.querySelector<HTMLElement>("[data-author-follow]");
+	const followButton = document.querySelector<HTMLButtonElement>("[data-follow-author]");
+	const followLabel = document.querySelector<HTMLElement>("[data-follow-label]");
+	const followerCount = document.querySelector<HTMLElement>("[data-follower-count]");
+	const followStatus = document.querySelector<HTMLElement>("[data-follow-status]");
+	const followSlug = followRoot?.dataset.authorSlug;
+	const followApi = "/api/engagement/authors/" + encodeURIComponent(followSlug ?? "");
+	const isAuthenticated = followRoot?.dataset.readerAuthenticated === "true";
+	let followState = { following: false, followerCount: 0 };
+	const renderFollow = () => {
+		if (followButton) {
+			followButton.setAttribute("aria-pressed", String(followState.following));
+			followButton.setAttribute("aria-label", `${followState.following ? "Unfollow" : "Follow"} ${followRoot?.getAttribute("data-author-name") ?? "author"}; ${followState.followerCount} followers`);
+		}
+		if (followLabel) followLabel.textContent = followState.following ? "Following" : "Follow";
+		if (followerCount) followerCount.textContent = String(followState.followerCount);
+	};
+	const sendFollowRequest = async (method: "GET" | "POST", action?: "follow" | "unfollow") => {
+		const response = await fetch(followApi, {
+			method,
+			credentials: "same-origin",
+			headers: method === "POST" ? { "Content-Type": "application/json", "X-MRKRN-Request": "1" } : undefined,
+			body: action ? JSON.stringify({ action }) : undefined,
+		});
+		const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+		if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Could not update this follow.");
+		return data;
+	};
+	const applyFollow = (data: Record<string, unknown>) => {
+		followState = { following: data.following === true, followerCount: Number(data.followerCount) || 0 };
+		renderFollow();
+	};
+	if (followApi.endsWith("/")) {
+		if (followStatus) followStatus.textContent = "Author follow information is unavailable.";
+	} else {
+		void sendFollowRequest("GET").then(applyFollow).catch(() => {
+			if (followStatus) followStatus.textContent = "Author follow information is unavailable.";
+		});
+	}
+	followButton?.addEventListener("click", async () => {
+		if (!isAuthenticated) {
+			const path = location.pathname + location.search + location.hash;
+			location.href = "/_emdash/admin/login?redirect=" + encodeURIComponent(path.startsWith("/") && !path.startsWith("//") ? path : "/");
+			return;
+		}
+		const previous = { ...followState };
+		followState.following = !followState.following;
+		followState.followerCount = Math.max(0, followState.followerCount + (followState.following ? 1 : -1));
+		renderFollow();
+		if (followButton) followButton.disabled = true;
+		try {
+			applyFollow(await sendFollowRequest("POST", followState.following ? "follow" : "unfollow"));
+			if (followStatus) followStatus.textContent = followState.following ? "You are following this author." : "You unfollowed this author.";
+		} catch (error) {
+			followState = previous;
+			renderFollow();
+			if (followStatus) followStatus.textContent = error instanceof Error ? error.message : "Could not update this follow.";
+		} finally { if (followButton) followButton.disabled = false; }
+	});
+</script>
+
+<style>
+	.author-intro { display:flex; align-items:center; gap:clamp(1.25rem,3vw,2.5rem); padding-block:clamp(2.5rem,6vw,5rem); }
+	.author-intro__avatar { display:grid; place-items:center; flex:0 0 auto; width:clamp(4.5rem,9vw,7rem); aspect-ratio:1; border-radius:50%; object-fit:cover; background:var(--color-brand, var(--color-hover, #FF4500)); }
+	.author-intro__avatar--initial { color:#fff; font-size:clamp(2rem,4vw,3.25rem); font-weight:700; }
+	.author-intro__bio { max-width:60ch; margin-block-start:1rem; color:var(--color-text-secondary); line-height:1.7; }
+	.author-follow { display:flex; align-items:center; gap:.65rem; margin-block-start:1.1rem; }
+	.author-follow__total { color:var(--color-text-secondary); font-size:var(--font-size-sm); }
+	@media(max-width:600px) { .author-intro { align-items:flex-start; } }
+</style>

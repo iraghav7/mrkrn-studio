@@ -1,0 +1,74 @@
+---
+import {
+	getTaxonomyTermsWithCacheHint,
+	getEmDashCollection,
+	getTermsForEntries,
+	decodeSlug,
+} from "emdash";
+import Base from "../../layouts/Base.astro";
+import PostCard from "../../components/PostCard.astro";
+import Pagination from "../../components/Pagination.astro";
+
+const slug = decodeSlug(Astro.params.slug);
+const termsResult = await getTaxonomyTermsWithCacheHint("editorial-collection", {
+	includeCounts: false,
+});
+const term = slug ? termsResult.data.find((item) => item.slug === slug) : null;
+
+if (!term) return Astro.rewrite("/404");
+
+const cursor = Astro.url.searchParams.get("cursor") || undefined;
+const { entries: posts, cacheHint, nextCursor } = await getEmDashCollection("posts", {
+		status: "published",
+	where: { "editorial-collection": term.slug },
+	orderBy: { published_at: "desc" },
+	limit: 20,
+	cursor,
+});
+if (Astro.cache?.enabled) {
+	Astro.cache.set(termsResult.cacheHint);
+	Astro.cache.set(cacheHint);
+}
+const tagsByEntry = await getTermsForEntries("posts", posts.map((post) => post.data.id), "tag");
+const items = posts.map((post) => ({
+	post,
+	tags: (tagsByEntry.get(post.data.id) ?? []).map((tag) => ({ slug: tag.slug, label: tag.label })),
+}));
+---
+
+<Base title={`${term.label} — Editorial Collection`} description={`MRKRN ${term.label.toLowerCase()} stories, newest first.`}>
+	<header class="band intro">
+		<div class="frame archive-intro">
+			<div class="archive-intro__text">
+				<p class="eyebrow">Editorial Collection</p>
+				<h1 class="intro__title">{term.label}</h1>
+				<p class="archive-intro__lead">{term.description || `Selected MRKRN ${term.label.toLowerCase()} stories.`}</p>
+			</div>
+			<a href="/posts" class="arrow-link">All stories</a>
+		</div>
+	</header>
+	<section class="band section">
+		<div class="frame">
+			{items.length > 0 ? (
+				<>
+					<div class="post-grid">
+						{items.map(({ post, tags }) => <PostCard post={post} tags={tags} variant="card" headingLevel={2} />)}
+					</div>
+					<Pagination basePath={`/editorial-collection/${term.slug}`} cursor={cursor} nextCursor={nextCursor} />
+				</>
+			) : (
+				<div class="empty-state">
+					<h2 class="empty-state__title">{cursor ? "No more stories" : "Nothing here yet"}</h2>
+					<p class="empty-state__text">{cursor ? "You have reached the end of this collection." : `No ${term.label.toLowerCase()} stories have been published yet.`}</p>
+					<div class="empty-state__actions"><a href="/posts" class="btn btn--ghost">Browse all stories</a></div>
+				</div>
+			)}
+		</div>
+	</section>
+</Base>
+
+<style>
+	.archive-intro { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:var(--spacing-5) var(--spacing-10); }
+	.archive-intro__text { min-width:0; }
+	.archive-intro__lead { margin-block-start:var(--spacing-3); color:var(--color-text-secondary); }
+</style>

@@ -1,0 +1,54 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "mrkrn-studio",
+	"main": "./src/worker.ts",
+	"compatibility_date": "2026-06-01",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"observability": {
+		"enabled": true,
+		"traces": {
+			"enabled": true
+		}
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "mrkrn-studio"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "MEDIA",
+			"bucket_name": "mrkrn-studio"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "SESSION"
+		}
+	],
+	"images": {
+		"binding": "IMAGES"
+	},
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "EMDASH_ROOMS",
+				"class_name": "EmDashRoom"
+			}
+		]
+	},
+	"exports": {
+		"EmDashRoom": {
+			"type": "durable-object",
+			"storage": "sqlite"
+		}
+	},
+	"triggers": {
+		"crons": [
+			"* * * * *"
+		]
+	}
+}
