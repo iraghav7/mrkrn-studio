@@ -15,10 +15,10 @@
     "deploy": "astro build && node scripts/oneclick-deploy.mjs",
     "deploy:worker": "astro build && wrangler deploy",
     "typecheck": "astro check",
-	"test": "node --experimental-strip-types --test tests/*.test.ts",
-	"test:permalinks": "node --experimental-strip-types --test tests/page-url.test.ts tests/predeploy-safety.test.ts",
-	"test:engagement": "node --experimental-strip-types --test tests/engagement.test.ts tests/engagement-db.test.ts",
-	"test:site-title": "node --experimental-strip-types --test tests/site-title.test.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:permalinks": "node --experimental-strip-types --test tests/page-url.test.ts tests/predeploy-safety.test.ts",
+    "test:engagement": "node --experimental-strip-types --test tests/engagement.test.ts tests/engagement-db.test.ts",
+    "test:site-title": "node --experimental-strip-types --test tests/site-title.test.ts",
     "check:plugin-routes": "node scripts/check-plugin-routes.mjs",
     "check:release-invariants": "node scripts/check-release-invariants.mjs"
   },
@@ -34,10 +34,10 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
     "@cloudflare/workers-types": "^5.20260820.1",
-    "lightningcss": "^1.33.0",
-    "wrangler": "^4.125.0",
     "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0"
+    "@types/react-dom": "^19.2.0",
+    "lightningcss": "^1.33.0",
+    "wrangler": "^4.172.1"
   },
   "packageManager": "pnpm@11.9.0",
   "engines": {

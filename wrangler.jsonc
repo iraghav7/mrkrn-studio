@@ -1,6 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "mrkrn-studio",
+	"name": "trekpixels",
 	"main": "./src/worker.ts",
 	"compatibility_date": "2026-06-01",
 	"compatibility_flags": [
@@ -15,13 +15,13 @@
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "mrkrn-studio"
+			"database_name": "trekpixels"
 		}
 	],
 	"r2_buckets": [
 		{
 			"binding": "MEDIA",
-			"bucket_name": "mrkrn-studio"
+			"bucket_name": "trekpixels"
 		}
 	],
 	"kv_namespaces": [
