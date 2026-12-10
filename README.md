@@ -1,8 +1,8 @@
-# MRKRN
+# MRKRN Studio
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/iraghav7/mrkrn-studio)
 
-MRKRN is an independent technology publication built with Astro, EmDash 1.7.1, and Cloudflare Workers. The public site, CMS, admin extensions, APIs, and deployment configuration live in this repository.
+MRKRN Studio ([www.mrkrn.com](https://www.mrkrn.com)) is an independent technology publication & zero-code CMS platform built with Astro, EmDash 1.7.1, and Cloudflare Workers. The public site, CMS, MRKRN Studio admin extensions, APIs, and 1-click deployment configuration live in this repository.
 
 ## One-Click Deploy to Cloudflare
 

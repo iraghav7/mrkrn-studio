@@ -1,6 +1,8 @@
 {
   "name": "mrkrn-studio",
   "version": "0.1.0",
+  "description": "MRKRN Studio — Independent technology publication & CMS template powered by Astro, EmDash 1.7.1, and Cloudflare Workers (https://www.mrkrn.com).",
+  "homepage": "https://www.mrkrn.com",
   "private": true,
   "type": "module",
   "emdash": {
